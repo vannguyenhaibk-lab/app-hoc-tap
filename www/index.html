@@ -45,6 +45,7 @@ body{font-family:'Inter',sans-serif}
       <button onclick="switchTab('learn')" id="nav-learn" class="nav-btn px-4 py-2 rounded-lg text-sm font-semibold transition-all flex items-center gap-2 bg-white text-blue-700 shadow-sm"><i data-lucide="book-open" class="w-4 h-4"></i> Kiến thức & Luyện tập</button>
       <button onclick="switchTab('advanced')" id="nav-advanced" class="nav-btn px-4 py-2 rounded-lg text-sm font-semibold transition-all flex items-center gap-2 text-slate-600"><i data-lucide="trophy" class="w-4 h-4"></i> Nâng cao & HSG</button>
       <button onclick="switchTab('tasks')" id="nav-tasks" class="nav-btn px-4 py-2 rounded-lg text-sm font-semibold transition-all flex items-center gap-2 text-slate-600"><i data-lucide="list-checks" class="w-4 h-4"></i> Nhiệm vụ của bé</button>
+      <button onclick="switchTab('timetable')" id="nav-timetable" class="nav-btn px-4 py-2 rounded-lg text-sm font-semibold transition-all flex items-center gap-2 text-slate-600"><i data-lucide="calendar-days" class="w-4 h-4"></i> Thời khóa biểu</button>
       <button onclick="switchTab('ai')" id="nav-ai" class="nav-btn px-4 py-2 rounded-lg text-sm font-semibold transition-all flex items-center gap-2 text-slate-600"><i data-lucide="sparkles" class="w-4 h-4"></i> Gia sư AI</button>
     </nav>
     <div class="flex items-center gap-2">
@@ -205,6 +206,64 @@ body{font-family:'Inter',sans-serif}
     <div id="task-list-container" class="grid grid-cols-1 md:grid-cols-2 gap-3.5"></div>
   </section>
 
+  <section id="view-timetable" class="hidden animate-fade-in space-y-5">
+    <div class="bg-gradient-to-r from-indigo-600 to-blue-600 rounded-2xl p-5 text-white shadow-md flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div>
+        <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/20 text-xs font-bold mb-2"><i data-lucide="calendar-days" class="w-3.5 h-3.5"></i> Đồng bộ lịch học theo mã gia đình</div>
+        <h2 class="text-2xl font-extrabold">Thời khóa biểu của bé</h2>
+        <p class="text-white/90 text-sm mt-1">Bố mẹ nhập TKB theo từng bé, máy ở nhà tự nhận qua Realtime.</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2 bg-white/15 p-2.5 rounded-xl border border-white/20">
+        <span class="text-xs font-semibold">Bé đang chọn:</span>
+        <span id="tkb-active-kid-badge" class="px-3 py-1 rounded-lg bg-white text-slate-900 text-xs font-extrabold">An Phú • Lớp 3</span>
+        <button type="button" onclick="syncFamilyDataToCloud().then(()=>showToast('Đã đồng bộ TKB.')).catch(()=>showToast('Lỗi đồng bộ TKB.'))" class="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-bold">Đẩy TKB lên cloud</button>
+      </div>
+    </div>
+
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
+      <div class="text-xs font-bold text-slate-500 uppercase mb-2">Chọn hồ sơ bé để xem / sửa TKB</div>
+      <div id="tkb-kid-selector" class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1"></div>
+    </div>
+
+    <div id="parent-timetable-form-card" class="bg-white rounded-2xl border border-indigo-200 shadow-sm p-5 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h3 class="font-bold text-slate-800 text-sm flex items-center gap-2"><i data-lucide="plus-circle" class="w-5 h-5 text-indigo-600"></i> Phụ huynh thêm / cập nhật tiết học</h3>
+        <span class="text-xs text-slate-500">Chế độ hiện tại: <strong id="tkb-role-label">Phụ huynh</strong></span>
+      </div>
+      <form onsubmit="handleAddTimetableSubmit(event)" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+        <div>
+          <label class="block text-[11px] font-bold text-slate-500 mb-1">Thứ</label>
+          <select id="tkb-day-input" class="w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm">
+            <option value="Thứ 2">Thứ 2</option>
+            <option value="Thứ 3">Thứ 3</option>
+            <option value="Thứ 4">Thứ 4</option>
+            <option value="Thứ 5">Thứ 5</option>
+            <option value="Thứ 6">Thứ 6</option>
+            <option value="Thứ 7">Thứ 7</option>
+            <option value="Chủ nhật">Chủ nhật</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold text-slate-500 mb-1">Buổi / Tiết</label>
+          <input id="tkb-slot-input" type="text" value="Sáng - Tiết 1" placeholder="VD: Sáng - Tiết 1" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm">
+        </div>
+        <div class="sm:col-span-2">
+          <label class="block text-[11px] font-bold text-slate-500 mb-1">Môn học / Nội dung *</label>
+          <input id="tkb-subject-input" type="text" required placeholder="VD: Toán, Tiếng Anh, Mỹ thuật..." class="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm">
+        </div>
+        <div>
+          <label class="block text-[11px] font-bold text-slate-500 mb-1">Ghi chú / Dụng cụ</label>
+          <input id="tkb-note-input" type="text" placeholder="VD: Mang thước, vở ô ly" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm">
+        </div>
+        <div class="flex items-end">
+          <button type="submit" class="w-full px-4 py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-bold flex items-center justify-center gap-1.5"><i data-lucide="save" class="w-4 h-4"></i> Lưu TKB</button>
+        </div>
+      </form>
+    </div>
+
+    <div id="timetable-grid-container" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+  </section>
+
   <section id="view-ai" class="hidden animate-fade-in">
     <div class="max-w-4xl mx-auto bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col h-[calc(100vh-210px)] min-h-[500px]">
       <div class="p-4 sm:p-5 bg-gradient-to-r from-indigo-600 to-purple-600 text-white flex items-center justify-between gap-3">
@@ -231,10 +290,11 @@ body{font-family:'Inter',sans-serif}
 </main>
 
 <nav class="md:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 z-30 flex items-center justify-around py-2 px-1 shadow-lg">
-  <button onclick="switchTab('learn')" id="mnav-learn" class="mnav-btn flex flex-col items-center gap-1 px-2.5 py-1.5 rounded-xl text-blue-700 font-bold"><i data-lucide="book-open" class="w-5 h-5"></i><span class="text-[10px]">Học tập</span></button>
-  <button onclick="switchTab('advanced')" id="mnav-advanced" class="mnav-btn flex flex-col items-center gap-1 px-2.5 py-1.5 rounded-xl text-slate-500 font-medium"><i data-lucide="trophy" class="w-5 h-5"></i><span class="text-[10px]">Nâng cao</span></button>
-  <button onclick="switchTab('tasks')" id="mnav-tasks" class="mnav-btn flex flex-col items-center gap-1 px-2.5 py-1.5 rounded-xl text-slate-500 font-medium"><i data-lucide="list-checks" class="w-5 h-5"></i><span class="text-[10px]">Nhiệm vụ</span></button>
-  <button onclick="switchTab('ai')" id="mnav-ai" class="mnav-btn flex flex-col items-center gap-1 px-2.5 py-1.5 rounded-xl text-slate-500 font-medium"><i data-lucide="sparkles" class="w-5 h-5"></i><span class="text-[10px]">Gia sư AI</span></button>
+  <button onclick="switchTab('learn')" id="mnav-learn" class="mnav-btn flex flex-col items-center gap-1 px-2 py-1.5 rounded-xl text-blue-700 font-bold"><i data-lucide="book-open" class="w-5 h-5"></i><span class="text-[10px]">Học tập</span></button>
+  <button onclick="switchTab('advanced')" id="mnav-advanced" class="mnav-btn flex flex-col items-center gap-1 px-2 py-1.5 rounded-xl text-slate-500 font-medium"><i data-lucide="trophy" class="w-5 h-5"></i><span class="text-[10px]">Nâng cao</span></button>
+  <button onclick="switchTab('tasks')" id="mnav-tasks" class="mnav-btn flex flex-col items-center gap-1 px-2 py-1.5 rounded-xl text-slate-500 font-medium"><i data-lucide="list-checks" class="w-5 h-5"></i><span class="text-[10px]">Nhiệm vụ</span></button>
+  <button onclick="switchTab('timetable')" id="mnav-timetable" class="mnav-btn flex flex-col items-center gap-1 px-2 py-1.5 rounded-xl text-slate-500 font-medium"><i data-lucide="calendar-days" class="w-5 h-5"></i><span class="text-[10px]">TKB</span></button>
+  <button onclick="switchTab('ai')" id="mnav-ai" class="mnav-btn flex flex-col items-center gap-1 px-2 py-1.5 rounded-xl text-slate-500 font-medium"><i data-lucide="sparkles" class="w-5 h-5"></i><span class="text-[10px]">Gia sư AI</span></button>
 </nav>
 
 <div id="zalo-task-modal" class="fixed inset-0 bg-slate-900/50 z-50 hidden items-center justify-center p-4">
@@ -323,7 +383,9 @@ body{font-family:'Inter',sans-serif}
     url: "https://uvitjwmayzchxfbmsca.supabase.co",
     anonKey: "sb_publishable_R69q8ZTsQOBy1pMLZ5HCeA_AY_xlkEZ"
   };
-
+</script>
+<script src="app.js"></script>
+<script>
   window.addEventListener('DOMContentLoaded', async function () {
     const grades = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
     try {
@@ -343,6 +405,5 @@ body{font-family:'Inter',sans-serif}
     }
   });
 </script>
-<script src="app.js"></script>
 </body>
 </html>
