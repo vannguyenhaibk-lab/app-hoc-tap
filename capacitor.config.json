@@ -1,0 +1,8 @@
+{
+  "appId": "com.hoctapviet.app",
+  "appName": "Học Tập Việt",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}
