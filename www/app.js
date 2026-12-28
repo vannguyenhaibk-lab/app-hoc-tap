@@ -1,3 +1,4 @@
+```javascript
 /* === HTV_APP_FULL (KID PROFILES + TIMETABLE + SUPABASE SYNC + GEMINI BYOK CHAT) === */
 const HTV_MAX_KIDS = 5;
 const HTV_STORAGE_KEY = 'HTV_STATE_V1';
@@ -23,6 +24,96 @@ window.state = window.state || {
   chatMain: [],
   chatDrawer: []
 };
+
+/* === HÀM TIỆN ÍCH CƠ BẢN (KHÔI PHỤC ĐẦY ĐỦ) === */
+function htvEscapeHtml(str) {
+  return String(str || '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function htvEscapeAttr(str) {
+  return String(str || '')
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, "\\'")
+    .replace(/"/g, '&quot;');
+}
+
+function showToast(message) {
+  const toast = document.getElementById('toast');
+  const msgEl = document.getElementById('toast-msg');
+  if (!toast || !msgEl) return;
+  msgEl.textContent = message;
+  toast.classList.remove('hidden');
+  toast.classList.add('flex');
+  clearTimeout(showToast._timer);
+  showToast._timer = setTimeout(function () {
+    toast.classList.add('hidden');
+    toast.classList.remove('flex');
+  }, 2800);
+}
+
+function showCelebration(starsText) {
+  const banner = document.getElementById('celebration-banner');
+  const starsEl = document.getElementById('celebration-stars');
+  if (!banner) return;
+  if (starsEl) starsEl.textContent = starsText || '+5';
+  banner.classList.remove('hidden');
+  banner.classList.add('flex');
+  clearTimeout(showCelebration._timer);
+  showCelebration._timer = setTimeout(function () {
+    banner.classList.add('hidden');
+    banner.classList.remove('flex');
+  }, 2600);
+}
+
+function saveState() {
+  try {
+    localStorage.setItem(HTV_STORAGE_KEY, JSON.stringify({
+      familyCode: state.familyCode,
+      roleMode: state.roleMode,
+      activeKidId: state.activeKidId,
+      kids: state.kids,
+      tasks: state.tasks,
+      timetable: state.timetable,
+      updatedAt: Date.now()
+    }));
+  } catch (_) {}
+}
+
+function loadLocalState() {
+  try {
+    const raw = localStorage.getItem(HTV_STORAGE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (parsed.familyCode) state.familyCode = String(parsed.familyCode).trim().toUpperCase();
+    if (parsed.roleMode) state.roleMode = parsed.roleMode;
+    if (Array.isArray(parsed.kids) && parsed.kids.length) state.kids = parsed.kids;
+    if (Array.isArray(parsed.tasks)) state.tasks = parsed.tasks;
+    if (Array.isArray(parsed.timetable)) state.timetable = parsed.timetable;
+    if (parsed.activeKidId) state.activeKidId = parsed.activeKidId;
+  } catch (_) {}
+}
+
+function htvEnsureKidsState() {
+  if (!window.state || typeof window.state !== 'object') {
+    window.state = {};
+  }
+  if (!Array.isArray(state.kids) || state.kids.length === 0) {
+    state.kids = [{ id: 'kid-1', name: 'An Phú', grade: 3, stars: 0 }];
+  }
+  if (!Array.isArray(state.tasks)) {
+    state.tasks = [];
+  }
+  if (!Array.isArray(state.timetable)) {
+    state.timetable = [];
+  }
+  if (!state.activeKidId || !state.kids.some(function (k) { return k.id === state.activeKidId; })) {
+    state.activeKidId = state.kids[0].id;
+  }
+}
 
 /* === ĐÃ TẮT SUPABASE: LƯU DỮ LIỆU CỤC BỘ TRÊN MÁY (localStorage) === */
 function setSyncStatus(text, isLive) {
@@ -1026,3 +1117,4 @@ function initApp() {
     window.lucide.createIcons();
   }
 }
+```
