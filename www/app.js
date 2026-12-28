@@ -24,255 +24,31 @@ window.state = window.state || {
   chatDrawer: []
 };
 
-let htvSupabaseClient = null;
-let htvRealtimeChannel = null;
-let htvHasTimetableColumn = true;
-
-function htvEscapeHtml(str) {
-  return String(str || '')
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
-}
-
-function htvEscapeAttr(str) {
-  return String(str || '')
-    .replace(/\\/g, '\\\\')
-    .replace(/'/g, "\\'")
-    .replace(/"/g, '&quot;');
-}
-
-function showToast(message) {
-  const toast = document.getElementById('toast');
-  const msgEl = document.getElementById('toast-msg');
-  if (!toast || !msgEl) return;
-  msgEl.textContent = message;
-  toast.classList.remove('hidden');
-  toast.classList.add('flex');
-  clearTimeout(showToast._timer);
-  showToast._timer = setTimeout(function () {
-    toast.classList.add('hidden');
-    toast.classList.remove('flex');
-  }, 2800);
-}
-
-function showCelebration(starsText) {
-  const banner = document.getElementById('celebration-banner');
-  const starsEl = document.getElementById('celebration-stars');
-  if (!banner) return;
-  if (starsEl) starsEl.textContent = starsText || '+5';
-  banner.classList.remove('hidden');
-  banner.classList.add('flex');
-  clearTimeout(showCelebration._timer);
-  showCelebration._timer = setTimeout(function () {
-    banner.classList.add('hidden');
-    banner.classList.remove('flex');
-  }, 2600);
-}
-
-function saveState() {
-  try {
-    localStorage.setItem(HTV_STORAGE_KEY, JSON.stringify({
-      familyCode: state.familyCode,
-      roleMode: state.roleMode,
-      activeKidId: state.activeKidId,
-      kids: state.kids,
-      tasks: state.tasks,
-      timetable: state.timetable,
-      updatedAt: Date.now()
-    }));
-  } catch (_) {}
-}
-
-function loadLocalState() {
-  try {
-    const raw = localStorage.getItem(HTV_STORAGE_KEY);
-    if (!raw) return;
-    const parsed = JSON.parse(raw);
-    if (parsed.familyCode) state.familyCode = String(parsed.familyCode).trim().toUpperCase();
-    if (parsed.roleMode) state.roleMode = parsed.roleMode;
-    if (Array.isArray(parsed.kids) && parsed.kids.length) state.kids = parsed.kids;
-    if (Array.isArray(parsed.tasks)) state.tasks = parsed.tasks;
-    if (Array.isArray(parsed.timetable)) state.timetable = parsed.timetable;
-    if (parsed.activeKidId) state.activeKidId = parsed.activeKidId;
-  } catch (_) {}
-}
-
-function htvEnsureKidsState() {
-  if (!window.state || typeof window.state !== 'object') {
-    window.state = {};
-  }
-  if (!Array.isArray(state.kids) || state.kids.length === 0) {
-    state.kids = [{ id: 'kid-1', name: 'An Phú', grade: 3, stars: 0 }];
-  }
-  if (!Array.isArray(state.tasks)) {
-    state.tasks = [];
-  }
-  if (!Array.isArray(state.timetable)) {
-    state.timetable = [];
-  }
-  if (!state.activeKidId || !state.kids.some(function (k) { return k.id === state.activeKidId; })) {
-    state.activeKidId = state.kids[0].id;
-  }
-}
-
-function getSupabaseSyncClient() {
-  if (htvSupabaseClient) return htvSupabaseClient;
-  const cfg = window.HTV_SUPABASE_CONFIG || {};
-  const url = String(cfg.url || '').trim();
-  const anonKey = String(cfg.anonKey || '').trim();
-  if (!url || !anonKey || !window.supabase || typeof window.supabase.createClient !== 'function') {
-    return null;
-  }
-  htvSupabaseClient = window.supabase.createClient(url, anonKey);
-  return htvSupabaseClient;
-}
-
+/* === ĐÃ TẮT SUPABASE: LƯU DỮ LIỆU CỤC BỘ TRÊN MÁY (localStorage) === */
 function setSyncStatus(text, isLive) {
   const el = document.getElementById('task-sync-status');
   if (!el) return;
-  const dotClass = isLive ? 'bg-emerald-200 animate-pulse' : 'bg-amber-200';
-  el.innerHTML = '<span class="w-2 h-2 rounded-full ' + dotClass + '"></span> ' + htvEscapeHtml(text);
+  el.innerHTML = '<span class="w-2 h-2 rounded-full bg-slate-300"></span> ' + htvEscapeHtml(text || 'Lưu trên máy này');
 }
 
-function applyCloudRow(row) {
-  if (!row) return;
-  if (Array.isArray(row.kids) && row.kids.length) state.kids = row.kids;
-  if (Array.isArray(row.tasks)) state.tasks = row.tasks;
-  if (Array.isArray(row.timetable)) state.timetable = row.timetable;
-  htvEnsureKidsState();
+async function syncFamilyDataToCloud() {
   saveState();
+  setSyncStatus('Lưu trên máy này', false);
+}
+
+async function loadSyncedFamilyData() {
+  setSyncStatus('Lưu trên máy này', false);
   renderKidsSelector('task-kid-selector');
   renderTasksView();
   renderTimetableView();
 }
 
-async function syncFamilyDataToCloud() {
-  const client = getSupabaseSyncClient();
-  const code = String(state.familyCode || 'GIADINH123').trim().toUpperCase();
-  if (!code) return;
-  if (!client) {
-    setSyncStatus('Lưu máy này', false);
-    return;
-  }
-
-  const basePayload = {
-    family_code: code,
-    kids: state.kids,
-    tasks: state.tasks,
-    updated_at: Date.now()
-  };
-
-  let payload = htvHasTimetableColumn
-    ? Object.assign({}, basePayload, { timetable: state.timetable })
-    : basePayload;
-
-  let { error } = await client
-    .from('family_sync')
-    .upsert(payload, { onConflict: 'family_code' });
-
-  // Fallback nếu bảng Supabase chưa tạo cột timetable
-  if (error && htvHasTimetableColumn && /timetable/i.test(error.message || '')) {
-    htvHasTimetableColumn = false;
-    const retry = await client
-      .from('family_sync')
-      .upsert(basePayload, { onConflict: 'family_code' });
-    error = retry.error;
-  }
-
-  if (error) {
-    setSyncStatus('Lỗi đồng bộ', false);
-    throw error;
-  }
-  setSyncStatus('Live • ' + code, true);
-}
-
-async function loadSyncedFamilyData() {
-  const client = getSupabaseSyncClient();
-  const code = String(state.familyCode || 'GIADINH123').trim().toUpperCase();
-  if (!client) {
-    setSyncStatus('Lưu máy này', false);
-    renderKidsSelector('task-kid-selector');
-    renderTasksView();
-    renderTimetableView();
-    startSupabaseFamilySync();
-    return;
-  }
-
-  const columns = htvHasTimetableColumn
-    ? 'kids, tasks, timetable, updated_at'
-    : 'kids, tasks, updated_at';
-
-  let { data, error } = await client
-    .from('family_sync')
-    .select(columns)
-    .eq('family_code', code)
-    .maybeSingle();
-
-  if (error && htvHasTimetableColumn && /timetable/i.test(error.message || '')) {
-    htvHasTimetableColumn = false;
-    const retry = await client
-      .from('family_sync')
-      .select('kids, tasks, updated_at')
-      .eq('family_code', code)
-      .maybeSingle();
-    data = retry.data;
-    error = retry.error;
-  }
-
-  if (!error && data) {
-    applyCloudRow(data);
-    setSyncStatus('Live • ' + code, true);
-  } else {
-    renderKidsSelector('task-kid-selector');
-    renderTasksView();
-    renderTimetableView();
-    setSyncStatus(error ? 'Lỗi tải cloud' : 'Sẵn sàng', false);
-    if (error) {
-      showToast('Lỗi nạp Supabase: ' + (error.message || 'không xác định'));
-    }
-  }
-  startSupabaseFamilySync();
-}
-
-function startSupabaseFamilySync() {
-  const client = getSupabaseSyncClient();
-  const code = String(state.familyCode || 'GIADINH123').trim().toUpperCase();
-  if (!client || !code) return;
-
-  if (htvRealtimeChannel && typeof client.removeChannel === 'function') {
-    client.removeChannel(htvRealtimeChannel);
-    htvRealtimeChannel = null;
-  }
-
-  htvRealtimeChannel = client
-    .channel('family_sync_' + code)
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'family_sync', filter: 'family_code=eq.' + code },
-      function (payload) {
-        const row = payload && payload.new;
-        if (!row) return;
-        applyCloudRow(row);
-        setSyncStatus('Live • ' + code, true);
-      }
-    )
-    .subscribe(function (status) {
-      if (status === 'SUBSCRIBED') {
-        setSyncStatus('Live • ' + code, true);
-      }
-    });
-}
+function startSupabaseFamilySync() {}
 
 async function applyFamilySyncCode() {
-  const input = document.getElementById('task-family-code-input');
-  const code = String((input && input.value) || 'GIADINH123').trim().toUpperCase() || 'GIADINH123';
-  if (input) input.value = code;
-  state.familyCode = code;
   saveState();
-  await loadSyncedFamilyData();
-  showToast('Đã đồng bộ mã ' + code + '.');
+  setSyncStatus('Lưu trên máy này', false);
+  showToast('Đã tắt đồng bộ Supabase — dữ liệu đang lưu trực tiếp trên máy này.');
 }
 
 function htvPersistAndSync(toastMessage) {
@@ -280,13 +56,7 @@ function htvPersistAndSync(toastMessage) {
   renderKidsSelector('task-kid-selector');
   renderTasksView();
   renderTimetableView();
-  syncFamilyDataToCloud()
-    .then(function () {
-      if (toastMessage) showToast(toastMessage);
-    })
-    .catch(function (err) {
-      showToast((toastMessage ? toastMessage + ' ' : '') + '(Lỗi cloud: ' + (err && err.message ? err.message : 'kiểm tra RLS') + ')');
-    });
+  if (toastMessage) showToast(toastMessage);
 }
 
 function selectKidProfile(kidId) {
@@ -527,7 +297,7 @@ function renderTasksView() {
     return (
       '<div class="bg-white rounded-2xl border border-slate-200 p-4 flex items-start justify-between gap-3">' +
         '<div>' +
-          '<div class="text-xs font-bold text-teal-700">' + htvEscapeHtml(t.category || 'Học tập') + ' • ' + htvEscapeHtml(t.due || 'Hôm nay') + '</div>' +
+          '<div class="text-xs font-bold text-teal-700">' + htvEscapeHtml(t.category || 'Học tập') + (t.subject ? ' • ' + htvEscapeHtml(t.subject) : '') + '</div>' +
           '<div class="font-bold text-slate-800 mt-0.5 ' + (t.done ? 'line-through text-slate-400' : '') + '">' + htvEscapeHtml(t.title) + '</div>' +
           '<div class="text-xs text-amber-700 font-semibold mt-1">Thưởng: +' + (Number(t.stars) || 5) + ' ⭐</div>' +
         '</div>' +
@@ -563,7 +333,6 @@ function handleAddTaskSubmit(event) {
     title: title,
     category: (document.getElementById('task-category-input') || {}).value || 'Học tập',
     subject: (document.getElementById('task-subject-input') || {}).value || '',
-    due: (document.getElementById('task-due-input') || {}).value || 'Hôm nay',
     priority: (document.getElementById('task-priority-input') || {}).value || 'Bình thường',
     stars: Math.max(1, parseInt((document.getElementById('task-stars-input') || {}).value || '5', 10) || 5),
     done: false
@@ -622,6 +391,8 @@ function switchTab(tab) {
   });
   if (tab === 'tasks') renderTasksView();
   if (tab === 'timetable') renderTimetableView();
+  if (tab === 'learn') renderLearnView();
+  if (tab === 'advanced') renderAdvancedView();
   if (tab === 'ai') renderAiMessages('main');
   if (window.lucide && typeof window.lucide.createIcons === 'function') {
     window.lucide.createIcons();
@@ -646,7 +417,6 @@ function parseAndAddTasksFromZalo() {
       kidId: state.activeKidId,
       title: line,
       category: /soạn|sách|vở/i.test(line) ? 'Soạn sách vở' : (/nhà|dọn|quét/i.test(line) ? 'Việc nhà' : 'Học tập'),
-      due: 'Hôm nay',
       stars: 5,
       done: false
     });
@@ -656,11 +426,394 @@ function parseAndAddTasksFromZalo() {
   htvPersistAndSync('Đã thêm ' + lines.length + ' nhiệm vụ từ Zalo.');
 }
 
-async function loadGradeDataFiles() {}
-function selectLevel() {}
-function handleKnowledgeSearch() {}
-function clearKnowledgeSearch() {}
-function renderAdvancedView() {}
+/* === NẠP DỮ LIỆU & HIỂN THỊ KIẾN THỨC (LỚP 1-12) === */
+const HTV_LEVEL_GRADES = {
+  tieuhoc: [1, 2, 3, 4, 5],
+  thcs: [6, 7, 8, 9],
+  thpt: [10, 11, 12]
+};
+
+const HTV_LEVEL_LABELS = {
+  tieuhoc: 'Tiểu học',
+  thcs: 'THCS',
+  thpt: 'THPT'
+};
+
+const HTV_SUBJECT_LABELS = {
+  toan: 'Toán',
+  tiengviet: 'Tiếng Việt',
+  nguvan: 'Ngữ văn',
+  tienganh: 'Tiếng Anh',
+  tnxh: 'Tự nhiên & Xã hội',
+  khoahoc: 'Khoa học',
+  khtn: 'KHTN',
+  tinhoc: 'Tin học',
+  congnghe: 'Công nghệ',
+  daoduc: 'Đạo đức',
+  gdcd: 'GDCD',
+  lichsu: 'Lịch sử',
+  diali: 'Địa lí',
+  lsdl: 'Lịch sử & Địa lí',
+  vatli: 'Vật lí',
+  hoahoc: 'Hoá học',
+  sinhhoc: 'Sinh học'
+};
+
+function htvGetSubjectLabel(key) {
+  const k = String(key || '').toLowerCase();
+  return HTV_SUBJECT_LABELS[k] || (k ? k.charAt(0).toUpperCase() + k.slice(1) : 'Khác');
+}
+
+function htvGetLevelForGrade(grade) {
+  const g = Number(grade) || 3;
+  if (g <= 5) return 'tieuhoc';
+  if (g <= 9) return 'thcs';
+  return 'thpt';
+}
+
+function htvGetLoadedGradeSubjects(grade) {
+  const db = window.LESSON_DATABASE || {};
+  const prefix = String(grade) + '_';
+  return Object.keys(db)
+    .filter(function (k) { return k.indexOf(prefix) === 0 && Array.isArray(db[k]) && db[k].length > 0; })
+    .map(function (k) { return k.slice(prefix.length); });
+}
+
+async function loadGradeDataFiles(grades) {
+  window.LESSON_DATABASE = window.LESSON_DATABASE || {};
+  const list = Array.isArray(grades) && grades.length ? grades : [3, 6];
+  await Promise.all(list.map(function (g) {
+    return new Promise(function (resolve) {
+      const script = document.createElement('script');
+      script.src = 'data-lop' + g + '.js';
+      script.async = true;
+      script.onload = function () { resolve(); };
+      script.onerror = function () { resolve(); };
+      document.head.appendChild(script);
+    });
+  }));
+}
+
+function updateHeaderLevelAndGrades() {
+  const lvl = state.level || htvGetLevelForGrade(state.grade);
+  ['tieuhoc', 'thcs', 'thpt'].forEach(function (l) {
+    const btn = document.getElementById('lvl-' + l);
+    if (!btn) return;
+    btn.className = l === lvl
+      ? 'lvl-btn px-3 py-1.5 rounded-lg text-xs font-bold transition whitespace-nowrap bg-blue-600 text-white shadow-sm'
+      : 'lvl-btn px-3 py-1.5 rounded-lg text-xs font-bold transition whitespace-nowrap bg-white text-slate-600 border border-slate-200';
+  });
+
+  const badge = document.getElementById('current-grade-badge');
+  if (badge) {
+    badge.textContent = 'Lớp ' + (Number(state.grade) || 3) + ' • ' + (HTV_LEVEL_LABELS[lvl] || 'Tiểu học');
+  }
+
+  const gradeSel = document.getElementById('grade-selector');
+  if (!gradeSel) return;
+  const grades = HTV_LEVEL_GRADES[lvl] || [1, 2, 3, 4, 5];
+  gradeSel.innerHTML = grades.map(function (g) {
+    const active = Number(state.grade) === g;
+    const hasData = htvGetLoadedGradeSubjects(g).length > 0;
+    const cls = active
+      ? 'px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap bg-slate-900 text-white'
+      : (hasData
+          ? 'px-3 py-1 rounded-full text-xs font-bold whitespace-nowrap bg-white text-blue-700 border border-blue-200'
+          : 'px-3 py-1 rounded-full text-xs font-medium whitespace-nowrap bg-slate-100 text-slate-400 border border-slate-200');
+    return '<button type="button" onclick="selectGrade(' + g + ')" class="' + cls + '">Lớp ' + g + (hasData ? '' : '') + '</button>';
+  }).join('');
+}
+
+function selectLevel(level) {
+  state.level = HTV_LEVEL_GRADES[level] ? level : 'tieuhoc';
+  const grades = HTV_LEVEL_GRADES[state.level];
+  if (grades.indexOf(Number(state.grade)) === -1) {
+    const withData = grades.find(function (g) { return htvGetLoadedGradeSubjects(g).length > 0; });
+    state.grade = withData || grades[0];
+  }
+  state.lessonId = null;
+  state.subjectKey = null;
+  renderLearnView();
+}
+
+function selectGrade(grade) {
+  state.grade = Number(grade) || 3;
+  state.level = htvGetLevelForGrade(state.grade);
+  state.lessonId = null;
+  state.subjectKey = null;
+  renderLearnView();
+}
+
+function selectSubject(subjectKey) {
+  state.subjectKey = subjectKey;
+  state.lessonId = null;
+  renderLearnView();
+}
+
+function selectLesson(lessonId) {
+  state.lessonId = lessonId;
+  renderLessonDetailAndPractice();
+  renderLessonList();
+}
+
+function getCurrentLessons() {
+  const db = window.LESSON_DATABASE || {};
+  const subjects = htvGetLoadedGradeSubjects(state.grade);
+  if (!subjects.length) return [];
+  if (!state.subjectKey || subjects.indexOf(state.subjectKey) === -1) {
+    state.subjectKey = subjects[0];
+  }
+  state.subject = htvGetSubjectLabel(state.subjectKey);
+  return db[state.grade + '_' + state.subjectKey] || [];
+}
+
+function renderLearnView() {
+  updateHeaderLevelAndGrades();
+  const subjects = htvGetLoadedGradeSubjects(state.grade);
+  const countEl = document.getElementById('subject-count');
+  if (countEl) countEl.textContent = String(subjects.length);
+
+  const grid = document.getElementById('subject-grid');
+  if (grid) {
+    if (!subjects.length) {
+      grid.innerHTML =
+        '<div class="col-span-full bg-amber-50 border border-amber-200 rounded-xl p-4 text-sm text-amber-900">' +
+          'Chưa có dữ liệu bài học cho <strong>Lớp ' + Number(state.grade) + '</strong>. ' +
+          'Hãy chọn lớp có dữ liệu (ví dụ <strong>Lớp 3</strong> hoặc <strong>Lớp 6</strong>) hoặc kiểm tra dòng đầu của file <code>data-lop' + Number(state.grade) + '.js</code> phải viết thường <code>window.LESSON_DATABASE</code>.' +
+        '</div>';
+    } else {
+      if (!state.subjectKey || subjects.indexOf(state.subjectKey) === -1) {
+        state.subjectKey = subjects[0];
+      }
+      grid.innerHTML = subjects.map(function (sk) {
+        const active = sk === state.subjectKey;
+        const lessonCount = (window.LESSON_DATABASE[state.grade + '_' + sk] || []).length;
+        const cls = active
+          ? 'bg-blue-600 text-white border-blue-600 shadow-sm'
+          : 'bg-white text-slate-700 border-slate-200 hover:border-blue-300';
+        return (
+          '<button type="button" onclick="selectSubject(\'' + htvEscapeAttr(sk) + '\')" class="p-3 rounded-xl border text-left transition ' + cls + '">' +
+            '<div class="font-bold text-sm">' + htvEscapeHtml(htvGetSubjectLabel(sk)) + '</div>' +
+            '<div class="text-[11px] ' + (active ? 'text-blue-100' : 'text-slate-400') + ' mt-0.5">' + lessonCount + ' bài học</div>' +
+          '</button>'
+        );
+      }).join('');
+    }
+  }
+
+  renderLessonList();
+  renderLessonDetailAndPractice();
+}
+
+function renderLessonList() {
+  const lessons = getCurrentLessons();
+  const header = document.getElementById('topics-header');
+  const badge = document.getElementById('topics-badge');
+  const host = document.getElementById('lesson-list');
+  if (header) header.textContent = state.subjectKey ? ('Môn ' + htvGetSubjectLabel(state.subjectKey) + ' • Lớp ' + state.grade) : 'Danh sách bài học';
+  if (badge) badge.textContent = lessons.length + ' bài';
+  if (!host) return;
+
+  if (!lessons.length) {
+    host.innerHTML = '<div class="p-5 text-sm text-slate-400 text-center">Chưa có bài học cho mục này.</div>';
+    return;
+  }
+
+  if (!state.lessonId || !lessons.some(function (l) { return l.id === state.lessonId; })) {
+    state.lessonId = lessons[0].id;
+  }
+
+  host.innerHTML = lessons.map(function (l, idx) {
+    const active = l.id === state.lessonId;
+    return (
+      '<button type="button" onclick="selectLesson(\'' + htvEscapeAttr(l.id) + '\')" class="w-full text-left p-3.5 transition flex items-start gap-3 ' +
+      (active ? 'bg-blue-50 border-l-4 border-blue-600' : 'hover:bg-slate-50') + '">' +
+        '<span class="w-6 h-6 rounded-full text-xs font-bold flex items-center justify-center shrink-0 ' +
+        (active ? 'bg-blue-600 text-white' : 'bg-slate-100 text-slate-600') + '">' + (idx + 1) + '</span>' +
+        '<div class="min-w-0">' +
+          '<div class="text-sm font-bold ' + (active ? 'text-blue-800' : 'text-slate-800') + '">' + htvEscapeHtml(l.title) + '</div>' +
+          (l.duration ? '<div class="text-[11px] text-slate-400 mt-0.5">⏱ ' + htvEscapeHtml(l.duration) + '</div>' : '') +
+        '</div>' +
+      '</button>'
+    );
+  }).join('');
+}
+
+function renderLessonDetailAndPractice() {
+  const lessons = getCurrentLessons();
+  const detailCard = document.getElementById('lesson-detail-card');
+  const practiceCard = document.getElementById('practice-card');
+  if (!detailCard || !practiceCard) return;
+
+  const lesson = lessons.find(function (l) { return l.id === state.lessonId; }) || lessons[0];
+  if (!lesson) {
+    detailCard.innerHTML = '<div class="p-6 text-sm text-slate-400 text-center">Chọn một lớp và môn học để xem nội dung bài học.</div>';
+    practiceCard.innerHTML = '';
+    return;
+  }
+
+  const summaryHtml = Array.isArray(lesson.summary)
+    ? '<ul class="space-y-2 text-sm text-slate-700 list-disc pl-5">' +
+        lesson.summary.map(function (s) { return '<li>' + htvEscapeHtml(s) + '</li>'; }).join('') +
+      '</ul>'
+    : '';
+
+  const rememberHtml = lesson.remember
+    ? '<div class="ex-note"><strong>💡 Ghi nhớ nhanh:</strong> ' + htvEscapeHtml(lesson.remember) + '</div>'
+    : '';
+
+  let exampleHtml = '';
+  if (lesson.example) {
+    const ex = lesson.example;
+    const solHtml = Array.isArray(ex.solution)
+      ? ex.solution.map(function (line) { return '<p>' + htvEscapeHtml(line) + '</p>'; }).join('')
+      : '';
+    exampleHtml =
+      '<div class="textbook-example">' +
+        '<div class="ex-label">' + htvEscapeHtml(ex.label || 'Ví dụ chuẩn') + '</div>' +
+        (ex.problem ? '<div class="ex-problem">' + htvEscapeHtml(ex.problem) + '</div>' : '') +
+        (solHtml ? '<div class="ex-solution">' + solHtml + '</div>' : '') +
+        (ex.conclusion ? '<div class="ex-conclusion">Kết luận: ' + htvEscapeHtml(ex.conclusion) + '</div>' : '') +
+      '</div>';
+  }
+
+  detailCard.innerHTML =
+    '<div class="p-5 sm:p-6 space-y-4">' +
+      '<div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">' +
+        '<h3 class="text-lg sm:text-xl font-extrabold text-slate-900">' + htvEscapeHtml(lesson.title) + '</h3>' +
+        (lesson.duration ? '<span class="text-xs font-bold px-2.5 py-1 rounded-full bg-blue-50 text-blue-700">' + htvEscapeHtml(lesson.duration) + '</span>' : '') +
+      '</div>' +
+      summaryHtml +
+      rememberHtml +
+      exampleHtml +
+    '</div>';
+
+  // Practice card
+  if (!lesson.practice) {
+    practiceCard.innerHTML = '';
+    return;
+  }
+  const p = lesson.practice;
+  if (p.type === 'mcq' && Array.isArray(p.options)) {
+    practiceCard.innerHTML =
+      '<div class="p-5 sm:p-6 space-y-3">' +
+        '<div class="text-xs font-bold uppercase tracking-wider text-emerald-700">✏️ Luyện tập trắc nghiệm</div>' +
+        '<div class="text-sm font-bold text-slate-800">' + htvEscapeHtml(p.question) + '</div>' +
+        '<div class="grid grid-cols-1 sm:grid-cols-2 gap-2">' +
+          p.options.map(function (opt, idx) {
+            return '<button type="button" onclick="checkMcqAnswer(\'' + htvEscapeAttr(lesson.id) + '\', ' + idx + ')" class="mcq-opt text-left px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-blue-50 text-sm font-medium transition">' + htvEscapeHtml(opt) + '</button>';
+          }).join('') +
+        '</div>' +
+        '<div id="mcq-feedback" class="hidden text-xs p-3 rounded-xl"></div>' +
+      '</div>';
+  } else {
+    practiceCard.innerHTML =
+      '<div class="p-5 sm:p-6 space-y-3">' +
+        '<div class="text-xs font-bold uppercase tracking-wider text-indigo-700">📝 Luyện tập tự luận</div>' +
+        '<div class="text-sm font-bold text-slate-800">' + htvEscapeHtml(p.question) + '</div>' +
+        (p.hint ? '<div class="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-3"><strong>Gợi ý:</strong> ' + htvEscapeHtml(p.hint) + '</div>' : '') +
+        '<button type="button" onclick="toggleEssaySampleAnswer()" class="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold">Xem đáp án mẫu</button>' +
+        '<div id="essay-sample-answer" class="hidden text-sm text-emerald-900 bg-emerald-50 border border-emerald-200 rounded-xl p-3">' + htvEscapeHtml(p.sampleAnswer || '') + '</div>' +
+      '</div>';
+  }
+}
+
+function checkMcqAnswer(lessonId, pickedIndex) {
+  const lessons = getCurrentLessons();
+  const lesson = lessons.find(function (l) { return l.id === lessonId; });
+  const fb = document.getElementById('mcq-feedback');
+  if (!lesson || !lesson.practice || !fb) return;
+  const ok = Number(pickedIndex) === Number(lesson.practice.answerIndex);
+  fb.className = ok
+    ? 'text-xs p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 font-medium'
+    : 'text-xs p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-900 font-medium';
+  fb.innerHTML = (ok ? '🎉 Chính xác! ' : '😅 Chưa đúng rồi, thử lại nhé! ') + htvEscapeHtml(lesson.practice.explanation || '');
+}
+
+function toggleEssaySampleAnswer() {
+  const el = document.getElementById('essay-sample-answer');
+  if (el) el.classList.toggle('hidden');
+}
+
+function handleKnowledgeSearch() {
+  const input = document.getElementById('knowledge-search-input');
+  const clearBtn = document.getElementById('btn-clear-search');
+  const resultsEl = document.getElementById('knowledge-search-results');
+  if (!input || !resultsEl) return;
+  const q = input.value.trim().toLowerCase();
+  if (clearBtn) clearBtn.classList.toggle('hidden', !q);
+  if (!q) {
+    resultsEl.classList.add('hidden');
+    resultsEl.innerHTML = '';
+    return;
+  }
+
+  const db = window.LESSON_DATABASE || {};
+  const matches = [];
+  Object.keys(db).forEach(function (key) {
+    const parts = key.split('_');
+    const grade = Number(parts[0]);
+    const subjectKey = parts.slice(1).join('_');
+    (db[key] || []).forEach(function (l) {
+      const hay = (l.title + ' ' + (l.remember || '') + ' ' + (Array.isArray(l.summary) ? l.summary.join(' ') : '')).toLowerCase();
+      if (hay.indexOf(q) !== -1) {
+        matches.push({ grade: grade, subjectKey: subjectKey, lesson: l });
+      }
+    });
+  });
+
+  resultsEl.classList.remove('hidden');
+  if (!matches.length) {
+    resultsEl.innerHTML = '<div class="text-xs text-slate-400 py-2">Không tìm thấy bài học phù hợp.</div>';
+    return;
+  }
+  resultsEl.innerHTML = matches.slice(0, 12).map(function (m) {
+    return (
+      '<button type="button" onclick="openSearchedLesson(' + m.grade + ', \'' + htvEscapeAttr(m.subjectKey) + '\', \'' + htvEscapeAttr(m.lesson.id) + '\')" class="w-full text-left px-3 py-2 rounded-xl bg-slate-50 hover:bg-blue-50 border border-slate-100 text-xs">' +
+        '<span class="font-bold text-blue-700">Lớp ' + m.grade + ' • ' + htvEscapeHtml(htvGetSubjectLabel(m.subjectKey)) + '</span> — ' +
+        '<span class="font-semibold text-slate-800">' + htvEscapeHtml(m.lesson.title) + '</span>' +
+      '</button>'
+    );
+  }).join('');
+}
+
+function openSearchedLesson(grade, subjectKey, lessonId) {
+  state.grade = Number(grade) || 3;
+  state.level = htvGetLevelForGrade(state.grade);
+  state.subjectKey = subjectKey;
+  state.lessonId = lessonId;
+  clearKnowledgeSearch();
+  switchTab('learn');
+}
+
+function clearKnowledgeSearch() {
+  const input = document.getElementById('knowledge-search-input');
+  const clearBtn = document.getElementById('btn-clear-search');
+  const resultsEl = document.getElementById('knowledge-search-results');
+  if (input) input.value = '';
+  if (clearBtn) clearBtn.classList.add('hidden');
+  if (resultsEl) { resultsEl.classList.add('hidden'); resultsEl.innerHTML = ''; }
+}
+
+function renderAdvancedView() {
+  const host = document.getElementById('advanced-list');
+  if (!host) return;
+  const db = window.ADVANCED_DATABASE || [];
+  if (!Array.isArray(db) || !db.length) {
+    host.innerHTML = '<div class="bg-white rounded-2xl border border-slate-200 p-6 text-center text-sm text-slate-500">Chưa có bộ đề Nâng cao &amp; HSG cho lớp này. Bạn có thể bấm nút <strong>Hỏi Gia sư</strong> ở góc trên để nhờ AI tạo bài tập phân hoá nhé!</div>';
+    return;
+  }
+  const filter = (document.getElementById('hsg-level-filter') || {}).value || 'all';
+  const items = db.filter(function (x) { return filter === 'all' || x.level === filter; });
+  host.innerHTML = items.map(function (x) {
+    return (
+      '<div class="bg-white rounded-2xl border border-slate-200 p-5 space-y-2">' +
+        '<div class="text-xs font-bold text-amber-700">' + htvEscapeHtml(x.level || 'Nâng cao') + '</div>' +
+        '<div class="font-bold text-slate-800">' + htvEscapeHtml(x.title || x.problem || '') + '</div>' +
+      '</div>'
+    );
+  }).join('');
+}
 
 /* === GEMINI INTERACTIONS API (CÁCH 1: BYOK - LƯU KEY RIÊNG TRÊN ĐIỆN THOẠI) === */
 const HTV_GEMINI_KEY_STORAGE = 'HTV_GEMINI_API_KEY';
@@ -861,8 +1014,14 @@ function initApp() {
   setTaskStatusFilter(state.statusFilter || 'pending');
   renderTimetableView();
   renderAiMessages('main');
-  switchTab('tasks');
-  loadSyncedFamilyData().catch(function () {});
+  // Tạm ẩn ô hạn hoàn thành (ngày) và thanh mã gia đình Supabase nếu còn trong index.html
+  const dueEl = document.getElementById('task-due-input');
+  if (dueEl && dueEl.parentElement) dueEl.parentElement.classList.add('hidden');
+  const codeEl = document.getElementById('task-family-code-input');
+  if (codeEl && codeEl.parentElement) codeEl.parentElement.classList.add('hidden');
+  setSyncStatus('Lưu trên máy này', false);
+  renderLearnView();
+  switchTab('learn');
   if (window.lucide && typeof window.lucide.createIcons === 'function') {
     window.lucide.createIcons();
   }
