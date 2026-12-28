@@ -1,4 +1,4 @@
-/* === HTV_APP_FULL (KID PROFILES + TIMETABLE + SUPABASE SYNC + SAFE BRIDGE) === */
+/* === HTV_APP_FULL (KID PROFILES + TIMETABLE + SUPABASE SYNC + GEMINI BYOK CHAT) === */
 const HTV_MAX_KIDS = 5;
 const HTV_STORAGE_KEY = 'HTV_STATE_V1';
 const HTV_DAYS = ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ nhật'];
@@ -297,6 +297,7 @@ function selectKidProfile(kidId) {
   renderKidsSelector('task-kid-selector');
   renderTasksView();
   renderTimetableView();
+  if (state.tab === 'ai') renderAiMessages('main');
 }
 
 function openAddKidModal() {
@@ -621,6 +622,7 @@ function switchTab(tab) {
   });
   if (tab === 'tasks') renderTasksView();
   if (tab === 'timetable') renderTimetableView();
+  if (tab === 'ai') renderAiMessages('main');
   if (window.lucide && typeof window.lucide.createIcons === 'function') {
     window.lucide.createIcons();
   }
@@ -654,16 +656,203 @@ function parseAndAddTasksFromZalo() {
   htvPersistAndSync('Đã thêm ' + lines.length + ' nhiệm vụ từ Zalo.');
 }
 
-function openAiDrawer() { const d = document.getElementById('ai-drawer'); if (d) d.classList.remove('hidden'); }
-function closeAiDrawer() { const d = document.getElementById('ai-drawer'); if (d) d.classList.add('hidden'); }
 async function loadGradeDataFiles() {}
 function selectLevel() {}
 function handleKnowledgeSearch() {}
 function clearKnowledgeSearch() {}
 function renderAdvancedView() {}
-function clearChatHistory() {}
-function sendQuickPrompt() {}
-function handleChatSubmit(e) { if (e) e.preventDefault(); }
+
+/* === GEMINI INTERACTIONS API (CÁCH 1: BYOK - LƯU KEY RIÊNG TRÊN ĐIỆN THOẠI) === */
+const HTV_GEMINI_KEY_STORAGE = 'HTV_GEMINI_API_KEY';
+const HTV_GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/interactions';
+const HTV_GEMINI_MODEL = 'gemini-4-hydrogen';
+
+state.aiPrevId = state.aiPrevId || { main: null, drawer: null };
+state.chatMain = Array.isArray(state.chatMain) ? state.chatMain : [];
+state.chatDrawer = Array.isArray(state.chatDrawer) ? state.chatDrawer : [];
+
+function getGeminiApiKey() {
+  try { return (localStorage.getItem(HTV_GEMINI_KEY_STORAGE) || '').trim(); } catch (_) { return ''; }
+}
+
+function configureGeminiKey() {
+  const current = getGeminiApiKey();
+  const input = window.prompt(
+    'Nhập Gemini API Key của bạn (chỉ lưu riêng trên máy này, không gửi lên GitHub).\nĐể trống nếu muốn xoá khoá:',
+    current
+  );
+  if (input === null) return;
+  try {
+    const clean = input.trim();
+    if (clean) {
+      localStorage.setItem(HTV_GEMINI_KEY_STORAGE, clean);
+      showToast('Đã lưu Gemini API Key trên máy này.');
+    } else {
+      localStorage.removeItem(HTV_GEMINI_KEY_STORAGE);
+      showToast('Đã xoá Gemini API Key.');
+    }
+  } catch (_) {}
+  renderAiMessages('main');
+  renderAiMessages('drawer');
+}
+
+function buildSocraticSystemInstruction() {
+  const activeKid = (state.kids || []).find(function (k) { return k.id === state.activeKidId; }) || (state.kids && state.kids[0]);
+  const kidName = activeKid ? activeKid.name : 'bé';
+  const kidGrade = activeKid ? (Number(activeKid.grade) || 3) : 3;
+  return (
+    'Bạn là Gia sư AI Socratic của ứng dụng Học Tập Việt. ' +
+    'Học sinh đang trò chuyện tên là ' + kidName + ' (Lớp ' + kidGrade + '). ' +
+    'Hãy trả lời thân thiện, ngắn gọn, dễ hiểu phù hợp lứa tuổi lớp ' + kidGrade + '. ' +
+    'Quy tắc: giải thích kiến thức và gợi ý tư duy từng bước, KHÔNG làm hộ hoặc đưa thẳng đáp án cuối cùng khi bé đang hỏi bài tập. ' +
+    'Nếu bé hỏi tiếng Anh, hãy sửa nhẹ lỗi ngữ pháp và đặt 1 câu hỏi nối tiếp.'
+  );
+}
+
+function renderAiMessages(target) {
+  const id = target === 'drawer' ? 'ai-messages-drawer' : 'ai-messages-main';
+  const host = document.getElementById(id);
+  if (!host) return;
+  const list = target === 'drawer' ? state.chatDrawer : state.chatMain;
+  const hasKey = Boolean(getGeminiApiKey());
+
+  const keyBanner =
+    '<div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs ' +
+    (hasKey ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-amber-50 border-amber-200 text-amber-900') + '">' +
+      '<span>' + (hasKey ? '✅ Đã kết nối Gemini API' : '🔑 Chưa có Gemini API Key trên máy này') + '</span>' +
+      '<button type="button" onclick="configureGeminiKey()" class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 font-bold text-slate-700 shrink-0">' +
+        (hasKey ? 'Đổi Key' : 'Nhập Key') +
+      '</button>' +
+    '</div>';
+
+  if (!list.length) {
+    const activeKid = (state.kids || []).find(function (k) { return k.id === state.activeKidId; });
+    const greeting = activeKid ? ('Chào ' + htvEscapeHtml(activeKid.name) + ' (Lớp ' + (Number(activeKid.grade) || 3) + ')!') : 'Chào bạn!';
+    host.innerHTML =
+      keyBanner +
+      '<div class="bg-white border border-slate-200 rounded-2xl p-4 text-sm text-slate-700 shadow-sm">' +
+        '<strong>' + greeting + '</strong> Hôm nay bạn muốn học môn gì? Mình sẽ gợi ý từng bước để bạn tự giải nhé!' +
+      '</div>';
+    return;
+  }
+
+  host.innerHTML = keyBanner + list.map(function (m) {
+    if (m.role === 'user') {
+      return (
+        '<div class="flex justify-end">' +
+          '<div class="max-w-[85%] px-3.5 py-2.5 rounded-2xl rounded-tr-sm bg-indigo-600 text-white text-sm shadow-sm">' +
+            htvEscapeHtml(m.text) +
+          '</div>' +
+        '</div>'
+      );
+    }
+    return (
+      '<div class="flex justify-start">' +
+        '<div class="max-w-[88%] px-3.5 py-2.5 rounded-2xl rounded-tl-sm bg-white border border-slate-200 text-slate-800 text-sm shadow-sm whitespace-pre-wrap leading-relaxed">' +
+          htvEscapeHtml(m.text) +
+        '</div>' +
+      '</div>'
+    );
+  }).join('');
+
+  host.scrollTop = host.scrollHeight;
+  if (window.MathJax && typeof window.MathJax.typesetPromise === 'function') {
+    window.MathJax.typesetPromise([host]).catch(function () {});
+  }
+}
+
+function openAiDrawer() {
+  const d = document.getElementById('ai-drawer');
+  if (d) d.classList.remove('hidden');
+  renderAiMessages('drawer');
+}
+
+function closeAiDrawer() {
+  const d = document.getElementById('ai-drawer');
+  if (d) d.classList.add('hidden');
+}
+
+function clearChatHistory(target) {
+  if (target === 'drawer') {
+    state.chatDrawer = [];
+    state.aiPrevId.drawer = null;
+    renderAiMessages('drawer');
+  } else {
+    state.chatMain = [];
+    state.aiPrevId.main = null;
+    renderAiMessages('main');
+  }
+  showToast('Đã xoá lịch sử chat với Gia sư AI.');
+}
+
+async function sendMessageToGemini(text, target) {
+  const clean = String(text || '').trim();
+  if (!clean) return;
+
+  const apiKey = getGeminiApiKey();
+  if (!apiKey) {
+    showToast('Vui lòng nhập Gemini API Key trước nhé!');
+    configureGeminiKey();
+    if (!getGeminiApiKey()) return;
+  }
+
+  const list = target === 'drawer' ? state.chatDrawer : state.chatMain;
+  list.push({ role: 'user', text: clean });
+  list.push({ role: 'bot', text: 'Đang suy nghĩ...' });
+  renderAiMessages(target);
+
+  try {
+    const payload = {
+      model: HTV_GEMINI_MODEL,
+      input: clean,
+      system_instruction: buildSocraticSystemInstruction(),
+      generation_config: { temperature: 0.4 }
+    };
+    if (state.aiPrevId[target]) {
+      payload.previous_interaction_id = state.aiPrevId[target];
+    }
+
+    const res = await fetch(HTV_GEMINI_ENDPOINT, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': getGeminiApiKey()
+      },
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error((data && data.error && data.error.message) || ('HTTP ' + res.status));
+    }
+
+    state.aiPrevId[target] = data.id || state.aiPrevId[target];
+    const reply = data.output_text ||
+      (Array.isArray(data.outputs) ? data.outputs.map(function (x) { return x && x.text ? x.text : ''; }).join('\n').trim() : '') ||
+      'Mình chưa nhận được câu trả lời rõ ràng, bạn thử hỏi lại nhé!';
+    list[list.length - 1] = { role: 'bot', text: reply };
+  } catch (err) {
+    list[list.length - 1] = {
+      role: 'bot',
+      text: 'Lỗi kết nối Gemini API: ' + (err && err.message ? err.message : err)
+    };
+  }
+  renderAiMessages(target);
+}
+
+function sendQuickPrompt(promptText, isDrawer) {
+  sendMessageToGemini(promptText, isDrawer ? 'drawer' : 'main');
+}
+
+function handleChatSubmit(event, target) {
+  if (event) event.preventDefault();
+  const mode = target === 'drawer' ? 'drawer' : 'main';
+  const input = document.getElementById(mode === 'drawer' ? 'ai-input-drawer' : 'ai-input-main');
+  if (!input) return;
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = '';
+  sendMessageToGemini(text, mode);
+}
 
 function initApp() {
   loadLocalState();
@@ -671,6 +860,7 @@ function initApp() {
   setTaskRoleMode(state.roleMode || 'kid');
   setTaskStatusFilter(state.statusFilter || 'pending');
   renderTimetableView();
+  renderAiMessages('main');
   switchTab('tasks');
   loadSyncedFamilyData().catch(function () {});
   if (window.lucide && typeof window.lucide.createIcons === 'function') {
