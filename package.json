@@ -1,0 +1,27 @@
+{
+  "name": "hoc-tap-viet",
+  "version": "1.0.0",
+  "description": "Học Tập Việt - Ứng dụng học tập chuẩn GDPT 2018 cho học sinh lớp 1-12",
+  "private": true,
+  "scripts": {
+    "cap:init": "cap init",
+    "cap:add": "cap add android",
+    "cap:sync": "cap sync android",
+    "cap:open": "cap open android",
+    "android:build": "cd android && ./gradlew assembleDebug",
+    "android:release": "cd android && ./gradlew assembleRelease",
+    "android:clean": "cd android && ./gradlew clean"
+  },
+  "dependencies": {
+    "@capacitor/core": "^6.1.2",
+    "@capacitor/android": "^6.1.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.1.2"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "author": "Học Tập Việt",
+  "license": "MIT"
+}
