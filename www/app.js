@@ -1,4 +1,3 @@
-```javascript
 /* === HTV_APP_FULL (KID PROFILES + TIMETABLE + SUPABASE SYNC + GEMINI BYOK CHAT) === */
 const HTV_MAX_KIDS = 5;
 const HTV_STORAGE_KEY = 'HTV_STATE_V1';
@@ -1117,4 +1116,3 @@ function initApp() {
     window.lucide.createIcons();
   }
 }
-```
