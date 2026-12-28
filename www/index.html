@@ -8,6 +8,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/lucide@latest"></script>
 
+    <!-- MathJax cho công thức toán lớp 6-12 -->
     <script>
         window.MathJax = {
             tex: { inlineMath: [['$', '$'], ['\\(', '\\)']], displayMath: [['$$', '$$']] },
@@ -65,9 +66,10 @@
 </head>
 <body class="bg-slate-50 text-slate-800 min-h-screen flex flex-col">
 
-    <!-- Top Header -->
+    <!-- ==================== TOP HEADER ==================== -->
     <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-3">
+            <!-- Brand -->
             <div class="flex items-center gap-3 cursor-pointer" onclick="switchTab('learn')">
                 <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 flex items-center justify-center text-white shadow-md shadow-blue-200">
                     <i data-lucide="graduation-cap" class="w-6 h-6"></i>
@@ -78,6 +80,7 @@
                 </div>
             </div>
 
+            <!-- Main Nav Tabs (Desktop) -->
             <nav class="hidden md:flex items-center bg-slate-100 p-1 rounded-xl gap-1">
                 <button onclick="switchTab('learn')" id="nav-learn" class="nav-btn px-4 py-2 rounded-lg text-sm font-semibold transition-all flex items-center gap-2 bg-white text-blue-700 shadow-sm">
                     <i data-lucide="book-open" class="w-4 h-4"></i> Kiến thức & Luyện tập
@@ -93,6 +96,7 @@
                 </button>
             </nav>
 
+            <!-- Quick AI Button / Badge -->
             <div class="flex items-center gap-2">
                 <span id="current-grade-badge" class="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-blue-50 text-blue-700 text-xs font-bold border border-blue-100">
                     Lớp 3 • Tiểu học
@@ -104,6 +108,7 @@
             </div>
         </div>
 
+        <!-- Level & Grade Selector Bar -->
         <div class="bg-slate-50/90 border-t border-slate-100">
             <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-4">
                 <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
@@ -117,15 +122,16 @@
         </div>
     </header>
 
+    <!-- ==================== MAIN CONTENT ==================== -->
     <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 pb-24 md:pb-8">
 
-        <!-- VIEW 1: LEARN -->
+        <!-- VIEW 1: LEARN & PRACTICE -->
         <section id="view-learn" class="animate-fade-in">
             <div class="mb-5 bg-white rounded-2xl border border-slate-200 shadow-sm p-3 sm:p-4">
                 <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
                     <div class="relative flex-1">
                         <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"></i>
-                        <input id="knowledge-search-input" type="text" oninput="handleKnowledgeSearch()" placeholder="Tra cứu nhanh công thức, định lý, từ khóa..." class="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none text-sm transition">
+                        <input id="knowledge-search-input" type="text" oninput="handleKnowledgeSearch()" placeholder="Tra cứu nhanh công thức, định lý, từ khóa (VD: phân số, Pythagoras, đạo hàm, Ohm...)" class="w-full pl-10 pr-4 py-2.5 rounded-xl bg-slate-50 border border-slate-200 focus:bg-white focus:border-blue-500 focus:ring-2 focus:ring-blue-100 outline-none text-sm transition">
                     </div>
                     <button onclick="clearKnowledgeSearch()" id="btn-clear-search" class="hidden px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold transition shrink-0">Xóa tìm kiếm</button>
                 </div>
@@ -153,6 +159,7 @@
                     </div>
                     <div id="lesson-list" class="divide-y divide-slate-100 max-h-[420px] lg:max-h-[600px] overflow-y-auto"></div>
                 </div>
+
                 <div class="lg:col-span-8 space-y-5">
                     <div id="lesson-detail-card" class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden"></div>
                     <div id="practice-card" class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden"></div>
@@ -160,7 +167,7 @@
             </div>
         </section>
 
-        <!-- VIEW 2: ADVANCED -->
+        <!-- VIEW 2: ADVANCED & HSG -->
         <section id="view-advanced" class="hidden animate-fade-in">
             <div class="bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 rounded-2xl p-6 text-white shadow-md mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
@@ -189,7 +196,7 @@
                             <i data-lucide="check-circle-2" class="w-3.5 h-3.5"></i> Quản lý nhiệm vụ & Tích điểm sao
                         </div>
                         <h2 class="text-2xl font-extrabold">Nhiệm vụ của bé</h2>
-                        <p class="text-white/90 text-sm mt-1">Bố mẹ giao việc từ điện thoại hoặc dán từ Zalo — máy của bé ở nhà tự động cập nhật.</p>
+                        <p class="text-white/90 text-sm mt-1">Bố mẹ giao việc từ điện thoại hoặc dán từ Zalo — máy của bé ở nhà tự động cập nhật ngay lập tức.</p>
                     </div>
                     <div class="flex flex-wrap items-center gap-2 bg-white/15 backdrop-blur p-2.5 rounded-xl border border-white/20">
                         <div class="flex items-center gap-2">
@@ -261,7 +268,7 @@
                     </div>
                     <div>
                         <label class="block text-[11px] font-bold text-slate-500 mb-1">Hạn hoàn thành</label>
-                        <input id="task-due-input" type="text" value="Hôm nay" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm outline-none focus:border-teal-500">
+                        <input id="task-due-input" type="text" value="Hôm nay" placeholder="VD: Hôm nay 20:00" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm outline-none focus:border-teal-500">
                     </div>
                     <div>
                         <label class="block text-[11px] font-bold text-slate-500 mb-1">Ưu tiên</label>
@@ -300,7 +307,7 @@
             <div id="task-list-container" class="grid grid-cols-1 md:grid-cols-2 gap-3.5"></div>
         </section>
 
-        <!-- VIEW 4: AI -->
+        <!-- VIEW 4: AI ASSISTANT -->
         <section id="view-ai" class="hidden animate-fade-in">
             <div class="max-w-4xl mx-auto bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col h-[calc(100vh-210px)] min-h-[500px]">
                 <div class="p-4 sm:p-5 bg-gradient-to-r from-indigo-600 to-purple-600 text-white flex items-center justify-between gap-3">
@@ -338,6 +345,7 @@
         </section>
     </main>
 
+    <!-- ==================== MOBILE BOTTOM NAV ==================== -->
     <nav class="md:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 z-30 flex items-center justify-around py-2 px-1 shadow-lg">
         <button onclick="switchTab('learn')" id="mnav-learn" class="mnav-btn flex flex-col items-center gap-1 px-2.5 py-1.5 rounded-xl text-blue-700 font-bold">
             <i data-lucide="book-open" class="w-5 h-5"></i> <span class="text-[10px]">Học tập</span>
@@ -349,10 +357,4 @@
             <i data-lucide="list-checks" class="w-5 h-5"></i> <span class="text-[10px]">Nhiệm vụ</span>
         </button>
         <button onclick="switchTab('ai')" id="mnav-ai" class="mnav-btn flex flex-col items-center gap-1 px-2.5 py-1.5 rounded-xl text-slate-500 font-medium">
-            <i data-lucide="sparkles" class="w-5 h-5"></i> <span class="text-[10px]">Gia sư AI</span>
-        </button>
-    </nav>
-
-    <!-- MODAL ZALO -->
-    <div id="zalo-task-modal" class="fixed inset-0 bg-slate-900/50 backdrop-blur-[2px] z-50 hidden items-center justify-center p-4">
-        <div class="bg-white rounded-
+            <i data-lucide
