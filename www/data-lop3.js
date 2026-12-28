@@ -1,3 +1,4 @@
+<script src="data-lop3.js"></script>
 // ============================================================
 // DỮ LIỆU BÀI HỌC LỚP 3 - CHUẨN GDPT 2018
 // Định dạng example: {label, problem, solution[], conclusion, note?, remark?}
