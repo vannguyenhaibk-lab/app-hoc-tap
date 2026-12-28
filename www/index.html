@@ -316,10 +316,27 @@ body{font-family:'Inter',sans-serif}
 </div>
 
 <!-- NẠP DỮ LIỆU + LOGIC -->
-<script src="data-lop3.js"></script>
-<script src="data-lop6.js"></script>
 <script src="app.js"></script>
-
+<script>
+window.addEventListener('DOMContentLoaded', async function () {
+  const grades = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+  try {
+    if (typeof loadGradeDataFiles === 'function') {
+      await loadGradeDataFiles(grades);
+    }
+    if (typeof initApp === 'function') {
+      initApp();
+      if (window.MathJax && typeof window.MathJax.typesetPromise === 'function') {
+        window.MathJax.typesetPromise().catch(function () {});
+      }
+    } else {
+      document.body.innerHTML = '<div style="padding:20px;font-family:monospace;color:red">LỖI: Không tìm thấy hàm initApp() trong app.js</div>';
+    }
+  } catch (err) {
+    document.body.innerHTML = '<div style="padding:20px;font-family:monospace;color:red"><h3>LỖI KHỞI ĐỘNG:</h3><pre>' + err.message + '</pre></div>';
+  }
+});
+</script>
 <!-- KHỞI ĐỘNG APP -->
 <script>
 window.addEventListener('DOMContentLoaded', function(){
