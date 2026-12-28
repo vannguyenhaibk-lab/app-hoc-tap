@@ -112,6 +112,21 @@ const state = {
   ]
 };
 
+function escapeHtml(str){
+  return String(str || '')
+    .replace(/&/g,'&amp;')
+    .replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;')
+    .replace(/"/g,'&quot;')
+    .replace(/'/g,'&#39;');
+}
+
+function typesetMath(){
+  if(window.MathJax && typeof window.MathJax.typesetPromise === 'function'){
+    window.MathJax.typesetPromise().catch(function(){});
+  }
+}
+
 // ===== RENDER VÍ DỤ CHUẨN SGK =====
 function renderTextbookExample(example){
   if(!example) return '';
@@ -138,7 +153,29 @@ function renderTextbookExample(example){
 }
 
 // ===== KHỞI ĐỘNG & ĐIỀU HƯỚNG =====
+function loadSyncedFamilyData(){
+  try{
+    const code = localStorage.getItem('htv_family_code');
+    if(code){
+      state.familySyncCode = code;
+      const inp = document.getElementById('task-family-code-input');
+      if(inp) inp.value = code;
+    }
+    const raw = localStorage.getItem('htv_sync_data');
+    if(!raw) return;
+    const parsed = JSON.parse(raw);
+    if(Array.isArray(parsed.kids) && parsed.kids.length){
+      state.kids = parsed.kids.slice(0,5);
+      if(!state.kids.some(function(k){ return k.id===state.activeKidId; })){
+        state.activeKidId = state.kids[0].id;
+      }
+    }
+    if(Array.isArray(parsed.tasks)) state.tasks = parsed.tasks;
+  }catch(e){}
+}
+
 function initApp(){
+  loadSyncedFamilyData();
   renderLevelAndGrades();
   renderSubjects();
   renderLessons();
@@ -146,6 +183,7 @@ function initApp(){
   renderTasksView();
   renderChatMessages();
   if(window.lucide && window.lucide.createIcons) window.lucide.createIcons();
+  typesetMath();
 }
 
 function switchTab(tab){
@@ -166,6 +204,7 @@ function switchTab(tab){
   if(tab==='ai') scrollChatToBottom('ai-messages-main');
   if(tab==='tasks') renderTasksView();
   if(window.lucide && window.lucide.createIcons) window.lucide.createIcons();
+  typesetMath();
 }
 
 function selectLevel(lvl){
@@ -173,8 +212,13 @@ function selectLevel(lvl){
   if(lvl==='thcs' && (state.grade<6 || state.grade>9)) state.grade = 6;
   if(lvl==='thpt' && state.grade<10) state.grade = 10;
   onGradeChanged();
+  ensureGradeLoaded(state.grade);
 }
-function selectGrade(g){ state.grade = g; onGradeChanged(); }
+function selectGrade(g){
+  state.grade = g;
+  onGradeChanged();
+  ensureGradeLoaded(g);
+}
 function onGradeChanged(){
   const valid = getSubjectsForGrade(state.grade);
   if(valid.indexOf(state.subjectId)===-1) state.subjectId = valid[0];
@@ -195,7 +239,7 @@ function renderLevelAndGrades(){
   });
   const c = document.getElementById('grade-selector');
   if(!c) return;
-  let grades = lvl.id==='tieuhoc' ? [1,2,3,4,5] : lvl.id==='thcs' ? [6,7,8,9] : [10,11,12];
+  const grades = lvl.id==='tieuhoc' ? [1,2,3,4,5] : lvl.id==='thcs' ? [6,7,8,9] : [10,11,12];
   c.innerHTML = grades.map(function(g){
     return '<button onclick="selectGrade('+g+')" class="px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap ' +
       (g===state.grade ? 'bg-indigo-600 text-white shadow-sm' : 'bg-white text-slate-600 border border-slate-200') +
@@ -286,6 +330,7 @@ function renderActiveLessonDetail(lesson, subj){
     '</div>';
   renderPracticeCard(lesson.practice);
   if(window.lucide && window.lucide.createIcons) window.lucide.createIcons();
+  typesetMath();
 }
 
 function renderPracticeCard(p){
@@ -322,6 +367,7 @@ function renderPracticeCard(p){
       '<div id="essay-hint" class="hidden p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-sm text-amber-900"><strong>Gợi ý (không lộ đáp án):</strong> '+(p.hint||'')+'</div></div>';
   }
   if(window.lucide && window.lucide.createIcons) window.lucide.createIcons();
+  typesetMath();
 }
 function selectMcq(i){ if(state.mcqSubmitted) return; state.selectedMcqOption = i; const l = getLessonsFor(state.grade,state.subjectId)[state.lessonIndex]; if(l) renderPracticeCard(l.practice); }
 function submitMcq(){ if(state.selectedMcqOption===null || state.selectedMcqOption===undefined){ showToast('Bé hãy chọn một đáp án trước nhé!'); return; } state.mcqSubmitted = true; const l = getLessonsFor(state.grade,state.subjectId)[state.lessonIndex]; if(l) renderPracticeCard(l.practice); }
@@ -361,11 +407,11 @@ function handleKnowledgeSearch(){
     });
   });
   if(!matches.length){
-    res.innerHTML = '<p class="text-xs text-slate-500 py-2">Không tìm thấy bài học khớp với "<strong>'+q+'</strong>". Bé thử hỏi Gia sư AI nhé!</p>';
+    res.innerHTML = '<p class="text-xs text-slate-500 py-2">Không tìm thấy bài học khớp với "<strong>'+escapeHtml(q)+'</strong>". Bé thử hỏi Gia sư AI nhé!</p>';
     return;
   }
   res.innerHTML = matches.slice(0,8).map(function(m){
-    return '<button onclick="jumpToLesson('+m.g+',\''+m.sid+'\','+m.idx+')" class="w-full text-left p-2.5 rounded-xl hover:bg-blue-50 border border-slate-100 flex items-start justify-between gap-2"><div class="min-w-0"><div class="text-xs font-bold text-slate-900 truncate">'+m.title+'</div><div class="text-[11px] text-slate-500 truncate mt-0.5">'+m.snippet+'</div></div><span class="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-700">Lớp '+m.g+' • '+m.sname+'</span></button>';
+    return '<button onclick="jumpToLesson('+m.g+',\''+m.sid+'\','+m.idx+')" class="w-full text-left p-2.5 rounded-xl hover:bg-blue-50 border border-slate-100 flex items-start justify-between gap-2"><div class="min-w-0"><div class="text-xs font-bold text-slate-900 truncate">'+escapeHtml(m.title)+'</div><div class="text-[11px] text-slate-500 truncate mt-0.5">'+escapeHtml(m.snippet)+'</div></div><span class="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-700">Lớp '+m.g+' • '+escapeHtml(m.sname)+'</span></button>';
   }).join('');
 }
 function clearKnowledgeSearch(){ const i = document.getElementById('knowledge-search-input'); if(i) i.value=''; handleKnowledgeSearch(); }
@@ -391,6 +437,7 @@ function renderAdvancedView(){
       (it.steps||[]).map(function(s){ return '<li>'+s+'</li>'; }).join('') +
       '</ol>'+(it.answer?'<p class="mt-3 text-sm font-bold text-emerald-700">Kết quả: '+it.answer+'</p>':'')+'</details></article>';
   }).join('');
+  typesetMath();
 }
 
 // ===== NHIỆM VỤ =====
@@ -410,7 +457,7 @@ function renderTasksView(){
   if(sel) sel.innerHTML = (state.kids||[]).map(function(k){
     const act = k.id===state.activeKidId;
     return '<button type="button" onclick="setActiveKid(\''+k.id+'\')" class="shrink-0 px-4 py-2 rounded-xl border text-sm font-bold ' +
-      (act ? 'bg-teal-50 border-teal-400 text-teal-800' : 'bg-white border-slate-200 text-slate-600')+'">'+k.name+' <span class="text-xs opacity-70">Lớp '+k.grade+'</span></button>';
+      (act ? 'bg-teal-50 border-teal-400 text-teal-800' : 'bg-white border-slate-200 text-slate-600')+'">'+escapeHtml(k.name)+' <span class="text-xs opacity-70">Lớp '+k.grade+'</span></button>';
   }).join('');
   if(addBtn) addBtn.disabled = (state.kids||[]).length>=5;
   if(pform) pform.classList.toggle('hidden', state.taskRoleMode!=='parent');
@@ -432,9 +479,9 @@ function renderTasksView(){
     .filter(function(t){ return cat==='all' || t.category===cat; });
   list.innerHTML = tasks.length ? tasks.map(function(t){
     return '<article class="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm"><div class="flex items-start justify-between gap-3"><div class="min-w-0">' +
-      '<h3 class="font-bold text-sm '+(t.done?'line-through text-slate-400':'text-slate-800')+'">'+t.title+'</h3>' +
-      '<p class="text-xs text-slate-500 mt-1">'+(t.category||'Học tập')+(t.subject?' • '+t.subject:'')+' • Hạn: '+(t.due||'Chưa đặt')+'</p>' +
-      '<p class="text-xs text-amber-700 font-bold mt-2">'+(t.stars||0)+' ⭐ • '+(t.priority||'Bình thường')+'</p></div>' +
+      '<h3 class="font-bold text-sm '+(t.done?'line-through text-slate-400':'text-slate-800')+'">'+escapeHtml(t.title)+'</h3>' +
+      '<p class="text-xs text-slate-500 mt-1">'+escapeHtml(t.category||'Học tập')+(t.subject?' • '+escapeHtml(t.subject):'')+' • Hạn: '+escapeHtml(t.due||'Chưa đặt')+'</p>' +
+      '<p class="text-xs text-amber-700 font-bold mt-2">'+(t.stars||0)+' ⭐ • '+escapeHtml(t.priority||'Bình thường')+'</p></div>' +
       '<div class="shrink-0">'+(t.done?'<span class="text-xs text-emerald-700 font-bold">Đã xong ✓</span>':'<button onclick="completeTask(\''+t.id+'\')" class="px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-700 text-xs font-bold">Xong</button>')+'</div></div></article>';
   }).join('') : '<div class="col-span-full bg-white border border-slate-200 rounded-2xl p-6 text-sm text-slate-500">Không có nhiệm vụ trong mục này.</div>';
 }
@@ -477,7 +524,11 @@ function handleAddKidSubmit(e){
   const name = document.getElementById('new-kid-name').value.trim();
   const grade = parseInt(document.getElementById('new-kid-grade').value,10)||3;
   if(!name) return;
-  state.kids.push({id:'kid-'+Date.now(), name:name, grade:grade, stars:0});
+  const newKid = {id:'kid-'+Date.now(), name:name, grade:grade, stars:0};
+  state.kids.push(newKid);
+  state.activeKidId = newKid.id;
+  e.target.reset();
+  syncFamilyDataToCloud();
   closeAddKidModal(); renderTasksView(); showToast('Đã thêm hồ sơ '+name+'.');
 }
 function openZaloTaskModal(){ const m = document.getElementById('zalo-task-modal'); if(m){ m.classList.remove('hidden'); m.classList.add('flex'); } }
@@ -487,29 +538,33 @@ function parseAndAddTasksFromZalo(){
   const kid = getActiveKid(); if(!kid){ showToast('Chưa có hồ sơ bé.'); return; }
   const lines = txt.split('\n').map(function(s){ return s.trim(); }).filter(function(s){ return s.length>2; });
   if(!lines.length){ showToast('Không có nội dung để tách.'); return; }
+  let added = 0;
   lines.forEach(function(line){
-    let title = line.replace(/^[-•*·\d.)\s]+/,'').trim();
+    const title = line.replace(/^[-•*·\d.)\s]+/,'').trim();
     let cat = 'Học tập'; let subj = '';
     if(/toán/i.test(title)) subj = 'Toán';
     else if(/tiếng anh|english/i.test(title)) subj = 'Tiếng Anh';
     else if(/văn|tiếng việt/i.test(title)) subj = 'Ngữ văn';
     if(/soạn sách|soạn vở/i.test(title)) cat = 'Soạn sách vở';
     else if(/quét nhà|rửa bát|gấp quần|việc nhà/i.test(title)) cat = 'Việc nhà';
-    if(title) state.tasks.unshift({
-      id:'task-'+Date.now()+'-'+Math.random().toString(36).slice(2,6),
-      kidId:kid.id, title:title, category:cat, subject:subj,
-      due:'Hôm nay', priority:'Bình thường', stars:5, done:false
-    });
+    if(title){
+      state.tasks.unshift({
+        id:'task-'+Date.now()+'-'+Math.random().toString(36).slice(2,6),
+        kidId:kid.id, title:title, category:cat, subject:subj,
+        due:'Hôm nay', priority:'Bình thường', stars:5, done:false
+      });
+      added++;
+    }
   });
   document.getElementById('zalo-task-text').value = '';
   closeZaloTaskModal(); syncFamilyDataToCloud(); renderTasksView();
-  showToast('Đã thêm '+lines.length+' nhiệm vụ từ Zalo.');
+  showToast('Đã thêm '+added+' nhiệm vụ từ Zalo.');
 }
 function applyFamilySyncCode(){
   const code = (document.getElementById('task-family-code-input').value||'').trim().toUpperCase();
   if(!code){ showToast('Vui lòng nhập mã gia đình.'); return; }
   state.familySyncCode = code;
-  try { localStorage.setItem('htv_family_code', code); localStorage.setItem('htv_sync_data', JSON.stringify({kids:state.kids,tasks:state.tasks,ts:Date.now()})); } catch(e){}
+  syncFamilyDataToCloud();
   showToast('Đã đồng bộ mã '+code+'.');
 }
 function syncFamilyDataToCloud(){
@@ -524,7 +579,7 @@ function renderChatMessages(){
     const isUser = m.role==='user';
     return '<div class="flex '+(isUser?'justify-end':'justify-start')+'"><div class="max-w-[85%] px-4 py-2.5 rounded-2xl text-sm leading-relaxed ' +
       (isUser?'bg-indigo-600 text-white':'bg-white border border-slate-200 text-slate-800')+'">' +
-      (m.text||'').replace(/\n/g,'<br>').replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>')+'</div></div>';
+      escapeHtml(m.text||'').replace(/\n/g,'<br>').replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>').replace(/\*(.+?)\*/g,'<em>$1</em>')+'</div></div>';
   }).join('');
   const main = document.getElementById('ai-messages-main'); if(main) main.innerHTML = html;
   const drw = document.getElementById('ai-messages-drawer'); if(drw) drw.innerHTML = html;
@@ -540,7 +595,7 @@ function handleChatSubmit(e, which){
   inp.value = '';
   sendMessageToAi(txt);
 }
-function sendQuickPrompt(txt, isDrawer){ openAiDrawer(); sendMessageToAi(txt); }
+function sendQuickPrompt(txt){ openAiDrawer(); sendMessageToAi(txt); }
 function sendMessageToAi(txt){
   state.chatHistory.push({role:'user', text:txt});
   renderChatMessages();
@@ -562,24 +617,40 @@ function showToast(msg){
   if(m) m.textContent = msg;
   if(t){ t.classList.remove('hidden'); t.classList.add('flex'); setTimeout(function(){ t.classList.add('hidden'); t.classList.remove('flex'); }, 2600); }
 }
-function loadSyncedFamilyData() {
-  try {
-    const code = localStorage.getItem('htv_family_code');
-    if (code) state.familySyncCode = code;
-    const raw = localStorage.getItem('htv_sync_data');
-    if (!raw) return;
-    const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed.kids) && parsed.kids.length) {
-      state.kids = parsed.kids.slice(0, 5);
-      if (!state.kids.some(k => k.id === state.activeKidId)) {
-        state.activeKidId = state.kids[0].id;
-      }
+
+// ===== LOADER DỮ LIỆU THEO LỚP =====
+function loadScriptOptional(src){
+  return new Promise(function(resolve){
+    if(document.querySelector('script[data-dynamic-src="'+src+'"]')){
+      resolve(true);
+      return;
     }
-    if (Array.isArray(parsed.tasks)) state.tasks = parsed.tasks;
-  } catch (e) {}
+    const s = document.createElement('script');
+    s.src = src;
+    s.async = false;
+    s.setAttribute('data-dynamic-src', src);
+    s.onload = function(){ resolve(true); };
+    s.onerror = function(){ resolve(false); };
+    document.body.appendChild(s);
+  });
 }
 
-document.addEventListener('DOMContentLoaded', function () {
-  loadSyncedFamilyData();
-  initApp();
-});
+async function loadGradeDataFiles(grades){
+  const list = Array.isArray(grades) ? grades : [1,2,3,4,5,6,7,8,9,10,11,12];
+  for(let i = 0; i < list.length; i++){
+    await loadScriptOptional('data-lop'+list[i]+'.js');
+  }
+}
+
+async function ensureGradeLoaded(grade){
+  const targetGrade = grade;
+  const ok = await loadScriptOptional('data-lop'+targetGrade+'.js');
+  if(ok && state.grade === targetGrade){
+    const valid = getSubjectsForGrade(targetGrade);
+    if(valid.indexOf(state.subjectId) === -1) state.subjectId = valid[0];
+    renderSubjects();
+    renderLessons();
+    typesetMath();
+  }
+  return ok;
+}
