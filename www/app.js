@@ -908,7 +908,7 @@ function renderAdvancedView() {
 /* === GEMINI INTERACTIONS API (CÁCH 1: BYOK - LƯU KEY RIÊNG TRÊN ĐIỆN THOẠI) === */
 const HTV_GEMINI_KEY_STORAGE = 'HTV_GEMINI_API_KEY';
 const HTV_GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/interactions';
-const HTV_GEMINI_MODEL = 'gemini-3.1-flash';
+const HTV_GEMINI_MODEL = 'gemini-3.8-flash';
 
 state.aiPrevId = state.aiPrevId || { main: null, drawer: null };
 state.chatMain = Array.isArray(state.chatMain) ? state.chatMain : [];
