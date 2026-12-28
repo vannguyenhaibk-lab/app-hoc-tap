@@ -1,4 +1,3 @@
-```javascript
 window.LESSON_DATABASE = window.LESSON_DATABASE || {};
 Object.assign(window.LESSON_DATABASE, {
   "3_toan": [
@@ -838,4 +837,3 @@ Object.assign(window.LESSON_DATABASE, {
     }
   ]
 });
-```
