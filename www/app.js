@@ -562,3 +562,24 @@ function showToast(msg){
   if(m) m.textContent = msg;
   if(t){ t.classList.remove('hidden'); t.classList.add('flex'); setTimeout(function(){ t.classList.add('hidden'); t.classList.remove('flex'); }, 2600); }
 }
+function loadSyncedFamilyData() {
+  try {
+    const code = localStorage.getItem('htv_family_code');
+    if (code) state.familySyncCode = code;
+    const raw = localStorage.getItem('htv_sync_data');
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed.kids) && parsed.kids.length) {
+      state.kids = parsed.kids.slice(0, 5);
+      if (!state.kids.some(k => k.id === state.activeKidId)) {
+        state.activeKidId = state.kids[0].id;
+      }
+    }
+    if (Array.isArray(parsed.tasks)) state.tasks = parsed.tasks;
+  } catch (e) {}
+}
+
+document.addEventListener('DOMContentLoaded', function () {
+  loadSyncedFamilyData();
+  initApp();
+});
