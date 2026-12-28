@@ -1,3 +1,233 @@
+// ============================================================
+// APP.JS - LOGIC ỨNG DỤNG HỌC TẬP VIỆT
+// ============================================================
+window.LESSON_DATABASE = window.LESSON_DATABASE || {};
+
+const SUBJECT_META = {
+  toan:{name:'Toán',icon:'calculator',bg:'bg-blue-50',text:'text-blue-700',border:'border-blue-200'},
+  tiengviet:{name:'Tiếng Việt',icon:'book-type',bg:'bg-rose-50',text:'text-rose-700',border:'border-rose-200'},
+  nguvan:{name:'Ngữ văn',icon:'feather',bg:'bg-rose-50',text:'text-rose-700',border:'border-rose-200'},
+  tienganh:{name:'Tiếng Anh',icon:'languages',bg:'bg-indigo-50',text:'text-indigo-700',border:'border-indigo-200'},
+  tnxh:{name:'Tự nhiên & Xã hội',icon:'trees',bg:'bg-emerald-50',text:'text-emerald-700',border:'border-emerald-200'},
+  khoahoc:{name:'Khoa học',icon:'flask-conical',bg:'bg-teal-50',text:'text-teal-700',border:'border-teal-200'},
+  khtn:{name:'Khoa học tự nhiên',icon:'atom',bg:'bg-cyan-50',text:'text-cyan-700',border:'border-cyan-200'},
+  lsdl:{name:'Lịch sử & Địa lí',icon:'compass',bg:'bg-amber-50',text:'text-amber-700',border:'border-amber-200'},
+  vatli:{name:'Vật lí',icon:'zap',bg:'bg-sky-50',text:'text-sky-700',border:'border-sky-200'},
+  hoahoc:{name:'Hóa học',icon:'flask-round',bg:'bg-purple-50',text:'text-purple-700',border:'border-purple-200'},
+  sinhhoc:{name:'Sinh học',icon:'dna',bg:'bg-green-50',text:'text-green-700',border:'border-green-200'},
+  lichsu:{name:'Lịch sử',icon:'landmark',bg:'bg-orange-50',text:'text-orange-700',border:'border-orange-200'},
+  diali:{name:'Địa lí',icon:'globe',bg:'bg-emerald-50',text:'text-emerald-700',border:'border-emerald-200'},
+  gdcd:{name:'GDCD',icon:'scale',bg:'bg-amber-50',text:'text-amber-700',border:'border-amber-200'},
+  gdktpl:{name:'GDKT & PL',icon:'scale',bg:'bg-amber-50',text:'text-amber-700',border:'border-amber-200'},
+  tinhoc:{name:'Tin học',icon:'laptop',bg:'bg-slate-100',text:'text-slate-700',border:'border-slate-300'},
+  congnghe:{name:'Công nghệ',icon:'wrench',bg:'bg-orange-50',text:'text-orange-700',border:'border-orange-200'},
+  daoduc:{name:'Đạo đức',icon:'heart-handshake',bg:'bg-pink-50',text:'text-pink-700',border:'border-pink-200'}
+};
+
+function getSubjectsForGrade(grade){
+  if(grade<=2) return ['tiengviet','toan','tienganh','tnxh','daoduc'];
+  if(grade===3) return ['tiengviet','toan','tienganh','tnxh','tinhoc','congnghe','daoduc'];
+  if(grade<=5) return ['tiengviet','toan','tienganh','khoahoc','lsdl','tinhoc','congnghe','daoduc'];
+  if(grade<=9) return ['toan','nguvan','tienganh','khtn','lsdl','tinhoc','congnghe','gdcd'];
+  return ['toan','nguvan','tienganh','vatli','hoahoc','sinhhoc','lichsu','diali','gdktpl','tinhoc','congnghe'];
+}
+function getLevelForGrade(grade){
+  if(grade<=5) return {id:'tieuhoc',name:'Tiểu học'};
+  if(grade<=9) return {id:'thcs',name:'THCS'};
+  return {id:'thpt',name:'THPT'};
+}
+function getLessonsFor(grade,subjectId){
+  const key = grade+'_'+subjectId;
+  if(window.LESSON_DATABASE[key] && window.LESSON_DATABASE[key].length) return window.LESSON_DATABASE[key];
+  const subj = SUBJECT_META[subjectId] || {name:subjectId};
+  return [{
+    id:key+'-1',
+    title:'Chủ đề trọng tâm: Khái niệm cốt lõi môn '+subj.name+' (Lớp '+grade+')',
+    duration:'15 phút',
+    summary:[
+      'Tổng quan kiến thức nền tảng của môn '+subj.name+' lớp '+grade+' theo chương trình GDPT 2018.',
+      'Nắm vững định nghĩa, quy tắc trọng tâm và mối liên hệ với các bài học tiếp theo.',
+      'Biết vận dụng kiến thức vào tình huống thực tế và bài tập tự luyện.'
+    ],
+    remember:'Hãy đặt câu hỏi cho Gia sư AI nếu em muốn tìm hiểu sâu hơn về môn '+subj.name+' lớp '+grade+'!',
+    example:{
+      label:'Ví dụ',
+      problem:'Phương pháp học tập hiệu quả nhất cho môn '+subj.name+' lớp '+grade+' là gì?',
+      solution:[
+        'Nắm chắc tóm tắt cốt lõi của môn '+subj.name+'.',
+        'Tự luyện bài tập và hỏi gợi ý khi gặp khó.',
+        'Không học thuộc lòng máy móc mà cần hiểu bản chất.'
+      ],
+      conclusion:'Học hiểu bản chất + luyện tập chủ động là phương pháp hiệu quả nhất.'
+    },
+    practice:{
+      type:'mcq',
+      question:'Phương pháp học tập hiệu quả nhất cho môn '+subj.name+' lớp '+grade+' là gì?',
+      options:[
+        'A. Học thuộc lòng máy móc',
+        'B. Nắm chắc tóm tắt, tự luyện và hỏi gợi ý khi gặp khó',
+        'C. Chỉ xem đáp án sẵn',
+        'D. Bỏ qua kiến thức nền tảng'
+      ],
+      answerIndex:1,
+      explanation:'Hiểu bản chất, thực hành chủ động và tự tư duy qua gợi ý giúp em ghi nhớ lâu và vận dụng tốt nhất.'
+    }
+  }];
+}
+
+const ADVANCED_BANK = [
+  {id:'adv-l3-1',levels:['tieuhoc'],gradeRange:'Lớp 3',subject:'Toán',category:'HSG cấp Trường',
+   title:'Tìm số bị chia trong phép chia có dư',
+   problem:'Trong một phép chia có dư với số chia là 7, thương là 36 và số dư lớn nhất có thể. Tìm số bị chia.',
+   steps:['Số dư luôn nhỏ hơn số chia → số dư lớn nhất là 7-1=6.','Công thức: Số bị chia = Thương × Số chia + Số dư.','Tính: 36 × 7 + 6 = 252 + 6 = 258.'],
+   answer:'Số bị chia là 258.'},
+  {id:'adv-l6-1',levels:['thcs'],gradeRange:'Lớp 6',subject:'Toán',category:'HSG cấp Trường',
+   title:'Chứng minh chia hết với lũy thừa',
+   problem:'Chứng minh A = 5 + 5² + 5³ + ... + 5⁶ chia hết cho 6.',
+   steps:['Nhóm cặp: A = (5+5²)+(5³+5⁴)+(5⁵+5⁶).','Đặt nhân tử chung: A = 5(1+5)+5³(1+5)+5⁵(1+5) = 6(5+5³+5⁵).','Vì có thừa số 6 nên A chia hết cho 6.'],
+   answer:'A chia hết cho 6 (đpcm).'},
+  {id:'adv-l6-2',levels:['thcs'],gradeRange:'Lớp 6',subject:'KHTN',category:'HSG cấp Thành phố/Tỉnh',
+   title:'Thể tích vật rắn không thấm nước',
+   problem:'Bình chia độ chứa 60 cm³ nước. Thả 3 viên bi giống nhau chìm hoàn toàn, mực nước dâng lên 75 cm³. Tính thể tích mỗi viên bi.',
+   steps:['Thể tích 3 viên bi = phần nước dâng: 75-60 = 15 cm³.','Thể tích 1 viên bi = 15 : 3 = 5 cm³.'],
+   answer:'5 cm³.'}
+];
+
+const state = {
+  activeTab:'learn', grade:3, subjectId:'toan', lessonIndex:0,
+  selectedMcqOption:null, mcqSubmitted:false, isAiLoading:false,
+  chatHistory:[{role:'model',text:'Chào em! 👋 Thầy/cô là **Gia sư AI Socratic**.\n\nEm có thể hỏi thầy/cô về kiến thức, ví dụ thực tế hoặc **xin gợi ý từng bước** để tự giải bài tập nhé!'}],
+  familySyncCode:'GIADINH123',
+  kids:[
+    {id:'kid-1',name:'Bé Na',grade:3,stars:15},
+    {id:'kid-2',name:'Anh Bi',grade:6,stars:20}
+  ],
+  activeKidId:'kid-1',
+  taskRoleMode:'kid',
+  taskStatusFilter:'pending',
+  tasks:[
+    {id:'task-demo-1',kidId:'kid-1',title:'Làm bài tập SGK Toán trang 25',category:'Học tập',subject:'Toán',due:'Hôm nay 20:00',priority:'Cao',stars:10,done:false},
+    {id:'task-demo-2',kidId:'kid-1',title:'Soạn sách vở cho ngày mai',category:'Soạn sách vở',subject:'',due:'Hôm nay 21:00',priority:'Bình thường',stars:5,done:false},
+    {id:'task-demo-3',kidId:'kid-2',title:'Ôn 5 từ mới Tiếng Anh Unit 3',category:'Học tập',subject:'Tiếng Anh',due:'Ngày mai',priority:'Bình thường',stars:5,done:false}
+  ]
+};
+
+// ===== RENDER VÍ DỤ CHUẨN SGK =====
+function renderTextbookExample(example){
+  if(!example) return '';
+  if(typeof example === 'string') return '<div class="textbook-example">'+example+'</div>';
+  const label = example.label || 'Ví dụ';
+  const problem = example.problem || '';
+  const solution = Array.isArray(example.solution) ? example.solution : [];
+  const conclusion = example.conclusion || '';
+  const note = example.note || '';
+  const remark = example.remark || '';
+  let html = '<div class="textbook-example">';
+  html += '<div class="ex-label">'+label+'</div>';
+  if(problem) html += '<div class="ex-problem">'+problem+'</div>';
+  if(solution.length){
+    html += '<div class="ex-solution"><p><strong>Bài giải:</strong></p>';
+    solution.forEach(function(s){ html += '<p>'+s+'</p>'; });
+    html += '</div>';
+  }
+  if(conclusion) html += '<div class="ex-conclusion">'+conclusion+'</div>';
+  if(note) html += '<div class="ex-note"><strong>Chú ý:</strong> '+note+'</div>';
+  if(remark) html += '<div class="ex-remark"><strong>Nhận xét:</strong> '+remark+'</div>';
+  html += '</div>';
+  return html;
+}
+
+// ===== KHỞI ĐỘNG & ĐIỀU HƯỚNG =====
+function initApp(){
+  renderLevelAndGrades();
+  renderSubjects();
+  renderLessons();
+  renderAdvancedView();
+  renderTasksView();
+  renderChatMessages();
+  if(window.lucide && window.lucide.createIcons) window.lucide.createIcons();
+}
+
+function switchTab(tab){
+  state.activeTab = tab;
+  ['learn','advanced','tasks','ai'].forEach(function(t){
+    const viewEl = document.getElementById('view-'+t);
+    if(viewEl) viewEl.classList.toggle('hidden', t!==tab);
+    const btn = document.getElementById('nav-'+t);
+    const mbtn = document.getElementById('mnav-'+t);
+    if(t===tab){
+      if(btn) btn.className = 'nav-btn px-4 py-2 rounded-lg text-sm font-semibold transition-all flex items-center gap-2 bg-white text-blue-700 shadow-sm';
+      if(mbtn) mbtn.className = 'mnav-btn flex flex-col items-center gap-1 px-2.5 py-1.5 rounded-xl text-blue-700 font-bold';
+    } else {
+      if(btn) btn.className = 'nav-btn px-4 py-2 rounded-lg text-sm font-semibold transition-all flex items-center gap-2 text-slate-600';
+      if(mbtn) mbtn.className = 'mnav-btn flex flex-col items-center gap-1 px-2.5 py-1.5 rounded-xl text-slate-500 font-medium';
+    }
+  });
+  if(tab==='ai') scrollChatToBottom('ai-messages-main');
+  if(tab==='tasks') renderTasksView();
+  if(window.lucide && window.lucide.createIcons) window.lucide.createIcons();
+}
+
+function selectLevel(lvl){
+  if(lvl==='tieuhoc' && state.grade>5) state.grade = 3;
+  if(lvl==='thcs' && (state.grade<6 || state.grade>9)) state.grade = 6;
+  if(lvl==='thpt' && state.grade<10) state.grade = 10;
+  onGradeChanged();
+}
+function selectGrade(g){ state.grade = g; onGradeChanged(); }
+function onGradeChanged(){
+  const valid = getSubjectsForGrade(state.grade);
+  if(valid.indexOf(state.subjectId)===-1) state.subjectId = valid[0];
+  state.lessonIndex = 0; state.selectedMcqOption = null; state.mcqSubmitted = false;
+  renderLevelAndGrades(); renderSubjects(); renderLessons(); renderAdvancedView();
+  if(window.lucide && window.lucide.createIcons) window.lucide.createIcons();
+}
+
+function renderLevelAndGrades(){
+  const lvl = getLevelForGrade(state.grade);
+  const badge = document.getElementById('current-grade-badge');
+  if(badge) badge.textContent = 'Lớp '+state.grade+' • '+lvl.name;
+  ['tieuhoc','thcs','thpt'].forEach(function(id){
+    const el = document.getElementById('lvl-'+id);
+    if(!el) return;
+    el.className = 'lvl-btn px-3 py-1.5 rounded-lg text-xs font-bold transition whitespace-nowrap ' +
+      (id===lvl.id ? 'bg-blue-600 text-white shadow-sm' : 'bg-white text-slate-600 border border-slate-200');
+  });
+  const c = document.getElementById('grade-selector');
+  if(!c) return;
+  let grades = lvl.id==='tieuhoc' ? [1,2,3,4,5] : lvl.id==='thcs' ? [6,7,8,9] : [10,11,12];
+  c.innerHTML = grades.map(function(g){
+    return '<button onclick="selectGrade('+g+')" class="px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap ' +
+      (g===state.grade ? 'bg-indigo-600 text-white shadow-sm' : 'bg-white text-slate-600 border border-slate-200') +
+      '">Lớp '+g+'</button>';
+  }).join('');
+}
+
+function renderSubjects(){
+  const subjects = getSubjectsForGrade(state.grade);
+  const countEl = document.getElementById('subject-count');
+  const grid = document.getElementById('subject-grid');
+  if(countEl) countEl.textContent = subjects.length;
+  if(!grid) return;
+  if(subjects.indexOf(state.subjectId)===-1) state.subjectId = subjects[0];
+  grid.innerHTML = subjects.map(function(id){
+    const m = SUBJECT_META[id]; if(!m) return '';
+    const active = id===state.subjectId;
+    return '<button type="button" onclick="selectSubject(\''+id+'\')" class="p-3 rounded-2xl border text-left transition flex items-center gap-3 ' +
+      (active ? m.bg+' '+m.border+' ring-2 ring-blue-500/20 shadow-sm' : 'bg-white border-slate-200') +
+      '"><div class="w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ' +
+      (active ? 'bg-white shadow-sm '+m.text : m.bg+' '+m.text) +
+      '"><i data-lucide="'+m.icon+'" class="w-5 h-5"></i></div><div class="min-w-0"><div class="font-bold text-sm truncate ' +
+      (active ? m.text : 'text-slate-800')+'">'+m.name+'</div><div class="text-[11px] text-slate-500">Lớp '+
+      state.grade+'</div></div></button>';
+  }).join('');
+  if(window.lucide && window.lucide.createIcons) window.lucide.createIcons();
+}
+function selectSubject(id){
+  if(getSubjectsForGrade(state.grade).indexOf(id)===-1) return;
+  state.subjectId = id; state.lessonIndex = 0; state.selectedMcqOption = null; state.mcqSubmitted = false;
+  renderSubjects(); renderLessons();
+}
 function renderLessons(){
   const lessons = getLessonsFor(state.grade, state.subjectId) || [];
   const list = document.getElementById('lesson-list');
