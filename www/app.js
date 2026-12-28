@@ -905,23 +905,43 @@ function renderAdvancedView() {
   }).join('');
 }
 
-/* === GEMINI INTERACTIONS API (CÁCH 1: BYOK - LƯU KEY RIÊNG TRÊN ĐIỆN THOẠI) === */
+/* === AI GIA SƯ: HỖ TRỢ GROQ (SIÊU NHANH) + GEMINI (BYOK - LƯU KEY TRÊN ĐIỆN THOẠI) === */
 const HTV_GEMINI_KEY_STORAGE = 'HTV_GEMINI_API_KEY';
+const HTV_GROQ_KEY_STORAGE = 'HTV_GROQ_API_KEY';
 const HTV_GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/interactions';
-const HTV_GEMINI_MODEL = 'gemini-3.8-flash';
+const HTV_GROQ_ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions';
 
-state.aiPrevId = state.aiPrevId || { main: null, drawer: null };
-state.chatMain = Array.isArray(state.chatMain) ? state.chatMain : [];
-state.chatDrawer = Array.isArray(state.chatDrawer) ? state.chatDrawer : [];
+// Ưu tiên model nhanh & ổn định nhất trên Free Tier, tự động đổi model nếu bận/chậm
+const HTV_GROQ_MODELS = [
+  'openai/gpt-oss-20b',
+  'qwen/qwen3.8-27b',
+  'openai/gpt-oss-120b'
+];
+const HTV_GEMINI_MODELS = [
+  'gemini-3.5-flash-lite',
+  'gemini-3.1-flash-lite',
+  'gemini-3.8-flash',
+  'gemini-4-hydrogen'
+];
+const HTV_AI_TIMEOUT_MS = 12000;
+
+window.state.aiPrevId = window.state.aiPrevId || { main: null, drawer: null };
+window.state.chatMain = Array.isArray(window.state.chatMain) ? window.state.chatMain : [];
+window.state.chatDrawer = Array.isArray(window.state.chatDrawer) ? window.state.chatDrawer : [];
+const htvAiBusy = { main: false, drawer: false };
 
 function getGeminiApiKey() {
   try { return (localStorage.getItem(HTV_GEMINI_KEY_STORAGE) || '').trim(); } catch (_) { return ''; }
 }
 
+function getGroqApiKey() {
+  try { return (localStorage.getItem(HTV_GROQ_KEY_STORAGE) || '').trim(); } catch (_) { return ''; }
+}
+
 function configureGeminiKey() {
   const current = getGeminiApiKey();
   const input = window.prompt(
-    'Nhập Gemini API Key của bạn (chỉ lưu riêng trên máy này, không gửi lên GitHub).\nĐể trống nếu muốn xoá khoá:',
+    'Nhập Gemini API Key (lấy tại aistudio.google.com, chỉ lưu riêng trên máy này).\nĐể trống nếu muốn xoá khoá:',
     current
   );
   if (input === null) return;
@@ -939,14 +959,39 @@ function configureGeminiKey() {
   renderAiMessages('drawer');
 }
 
+function configureGroqKey() {
+  const current = getGroqApiKey();
+  const input = window.prompt(
+    'Nhập Groq API Key (lấy miễn phí tại console.groq.com/keys, chỉ lưu riêng trên máy này).\nĐể trống nếu muốn xoá khoá:',
+    current
+  );
+  if (input === null) return;
+  try {
+    const clean = input.trim();
+    if (clean) {
+      localStorage.setItem(HTV_GROQ_KEY_STORAGE, clean);
+      showToast('Đã lưu Groq API Key trên máy này.');
+    } else {
+      localStorage.removeItem(HTV_GROQ_KEY_STORAGE);
+      showToast('Đã xoá Groq API Key.');
+    }
+  } catch (_) {}
+  renderAiMessages('main');
+  renderAiMessages('drawer');
+}
+
 function buildSocraticSystemInstruction() {
   const activeKid = (state.kids || []).find(function (k) { return k.id === state.activeKidId; }) || (state.kids && state.kids[0]);
   const kidName = activeKid ? activeKid.name : 'bé';
   const kidGrade = activeKid ? (Number(activeKid.grade) || 3) : 3;
+  const todayStr = new Date().toLocaleDateString('vi-VN', {
+    weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric'
+  });
   return (
     'Bạn là Gia sư AI Socratic của ứng dụng Học Tập Việt. ' +
+    'Hôm nay là ' + todayStr + '. ' +
     'Học sinh đang trò chuyện tên là ' + kidName + ' (Lớp ' + kidGrade + '). ' +
-    'Hãy trả lời thân thiện, ngắn gọn, dễ hiểu phù hợp lứa tuổi lớp ' + kidGrade + '. ' +
+    'Hãy trả lời bằng tiếng Việt thân thiện, ngắn gọn, dễ hiểu phù hợp lứa tuổi lớp ' + kidGrade + '. ' +
     'Quy tắc: giải thích kiến thức và gợi ý tư duy từng bước, KHÔNG làm hộ hoặc đưa thẳng đáp án cuối cùng khi bé đang hỏi bài tập. ' +
     'Nếu bé hỏi tiếng Anh, hãy sửa nhẹ lỗi ngữ pháp và đặt 1 câu hỏi nối tiếp.'
   );
@@ -957,15 +1002,27 @@ function renderAiMessages(target) {
   const host = document.getElementById(id);
   if (!host) return;
   const list = target === 'drawer' ? state.chatDrawer : state.chatMain;
-  const hasKey = Boolean(getGeminiApiKey());
+  const hasGemini = Boolean(getGeminiApiKey());
+  const hasGroq = Boolean(getGroqApiKey());
+  const hasAny = hasGemini || hasGroq;
+
+  let statusText = '🔑 Chưa có API Key trên máy này';
+  if (hasGroq && hasGemini) statusText = '✅ Groq (chính) + Gemini (dự phòng)';
+  else if (hasGroq) statusText = '✅ Đã kết nối Groq API';
+  else if (hasGemini) statusText = '✅ Đã kết nối Gemini API';
 
   const keyBanner =
-    '<div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs ' +
-    (hasKey ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-amber-50 border-amber-200 text-amber-900') + '">' +
-      '<span>' + (hasKey ? '✅ Đã kết nối Gemini API' : '🔑 Chưa có Gemini API Key trên máy này') + '</span>' +
-      '<button type="button" onclick="configureGeminiKey()" class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 font-bold text-slate-700 shrink-0">' +
-        (hasKey ? 'Đổi Key' : 'Nhập Key') +
-      '</button>' +
+    '<div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs ' +
+    (hasAny ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-amber-50 border-amber-200 text-amber-900') + '">' +
+      '<span>' + statusText + '</span>' +
+      '<div class="flex items-center gap-1.5 shrink-0">' +
+        '<button type="button" onclick="configureGroqKey()" class="px-2 py-1 rounded-lg bg-white border border-slate-200 font-bold text-slate-700">' +
+          (hasGroq ? 'Đổi Groq' : '+ Groq') +
+        '</button>' +
+        '<button type="button" onclick="configureGeminiKey()" class="px-2 py-1 rounded-lg bg-white border border-slate-200 font-bold text-slate-700">' +
+          (hasGemini ? 'Đổi Gemini' : '+ Gemini') +
+        '</button>' +
+      '</div>' +
     '</div>';
 
   if (!list.length) {
@@ -1019,67 +1076,220 @@ function clearChatHistory(target) {
   if (target === 'drawer') {
     state.chatDrawer = [];
     state.aiPrevId.drawer = null;
+    htvAiBusy.drawer = false;
     renderAiMessages('drawer');
   } else {
     state.chatMain = [];
     state.aiPrevId.main = null;
+    htvAiBusy.main = false;
     renderAiMessages('main');
   }
   showToast('Đã xoá lịch sử chat với Gia sư AI.');
 }
 
+function htvShouldRetryAiError(err) {
+  const st = err && err.status;
+  const msg = String((err && err.message) || '').toLowerCase();
+  return (
+    st === 404 || st === 408 || st === 429 || st === 500 || st === 503 || st === 504 ||
+    msg.indexOf('high demand') !== -1 ||
+    msg.indexOf('rate limit') !== -1 ||
+    msg.indexOf('overloaded') !== -1 ||
+    msg.indexOf('not found') !== -1 ||
+    msg.indexOf('decommissioned') !== -1 ||
+    msg.indexOf('failed to fetch') !== -1
+  );
+}
+
+async function htvFetchJsonWithTimeout(url, options, label) {
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = controller ? setTimeout(function () { controller.abort(); }, HTV_AI_TIMEOUT_MS) : null;
+  try {
+    const res = await fetch(url, Object.assign({}, options, { signal: controller ? controller.signal : undefined }));
+    let data = null;
+    try { data = await res.json(); } catch (_) {}
+    if (!res.ok) {
+      const msg = (data && data.error && (data.error.message || data.error)) || ('HTTP ' + res.status);
+      const err = new Error(String(msg));
+      err.status = res.status;
+      throw err;
+    }
+    return data;
+  } catch (err) {
+    if (err && err.name === 'AbortError') {
+      const timeoutErr = new Error('Hết thời gian chờ (' + (HTV_AI_TIMEOUT_MS / 1000) + 's) ở ' + label);
+      timeoutErr.status = 408;
+      throw timeoutErr;
+    }
+    throw err;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+function htvBuildGroqMessages(list, systemInstruction) {
+  const messages = [{ role: 'system', content: systemInstruction }];
+  const recent = list.slice(0, -1).filter(function (m) {
+    if (!m || !m.text) return false;
+    const t = String(m.text);
+    return t !== 'Đang suy nghĩ...' && t.indexOf('Đang thử ') !== 0 && t.indexOf('Lỗi kết nối ') !== 0;
+  }).slice(-10);
+  recent.forEach(function (m) {
+    messages.push({ role: m.role === 'user' ? 'user' : 'assistant', content: String(m.text) });
+  });
+  return messages;
+}
+
+async function htvCallGroqWithFallback(list, botIdx, mode, systemInstruction, apiKey) {
+  let lastErr = null;
+  const messages = htvBuildGroqMessages(list, systemInstruction);
+  for (let i = 0; i < HTV_GROQ_MODELS.length; i++) {
+    const model = HTV_GROQ_MODELS[i];
+    try {
+      if (i > 0) {
+        list[botIdx] = { role: 'bot', text: 'Đang thử Groq (' + model + ')...' };
+        renderAiMessages(mode);
+      }
+      const body = { model: model, messages: messages, temperature: 0.4 };
+      if (model.indexOf('qwen/') === 0) {
+        body.reasoning_effort = 'none';
+      }
+      const data = await htvFetchJsonWithTimeout(
+        HTV_GROQ_ENDPOINT,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer ' + apiKey
+          },
+          body: JSON.stringify(body)
+        },
+        model
+      );
+      const reply = (data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '';
+      if (String(reply).trim()) return { ok: true, text: String(reply).trim() };
+      return { ok: true, text: 'Mình chưa nhận được câu trả lời rõ ràng, bạn thử hỏi lại nhé!' };
+    } catch (err) {
+      lastErr = err;
+      if (!htvShouldRetryAiError(err)) break;
+    }
+  }
+  return { ok: false, error: lastErr };
+}
+
+async function htvCallGeminiWithFallback(list, botIdx, mode, clean, systemInstruction, apiKey) {
+  let lastErr = null;
+  const payload = { input: clean, system_instruction: systemInstruction };
+  if (state.aiPrevId[mode]) {
+    payload.previous_interaction_id = state.aiPrevId[mode];
+  }
+  for (let i = 0; i < HTV_GEMINI_MODELS.length; i++) {
+    const model = HTV_GEMINI_MODELS[i];
+    try {
+      if (i > 0) {
+        list[botIdx] = { role: 'bot', text: 'Đang thử Gemini (' + model + ')...' };
+        renderAiMessages(mode);
+      }
+      const data = await htvFetchJsonWithTimeout(
+        HTV_GEMINI_ENDPOINT,
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey
+          },
+          body: JSON.stringify(Object.assign({ model: model }, payload))
+        },
+        model
+      );
+      state.aiPrevId[mode] = (data && data.id) || state.aiPrevId[mode];
+      const reply = (data && data.output_text) ||
+        (data && Array.isArray(data.outputs)
+          ? data.outputs.map(function (x) { return x && x.text ? x.text : ''; }).join('\n').trim()
+          : '') ||
+        'Mình chưa nhận được câu trả lời rõ ràng, bạn thử hỏi lại nhé!';
+      return { ok: true, text: reply };
+    } catch (err) {
+      lastErr = err;
+      if (!htvShouldRetryAiError(err)) break;
+    }
+  }
+  return { ok: false, error: lastErr };
+}
+
 async function sendMessageToGemini(text, target) {
+  const mode = target === 'drawer' ? 'drawer' : 'main';
   const clean = String(text || '').trim();
   if (!clean) return;
 
-  const apiKey = getGeminiApiKey();
-  if (!apiKey) {
-    showToast('Vui lòng nhập Gemini API Key trước nhé!');
-    configureGeminiKey();
-    if (!getGeminiApiKey()) return;
+  if (htvAiBusy[mode]) {
+    showToast('Gia sư AI đang trả lời câu trước, bạn chờ vài giây nhé!');
+    return;
   }
 
-  const list = target === 'drawer' ? state.chatDrawer : state.chatMain;
+  let groqKey = getGroqApiKey();
+  let geminiKey = getGeminiApiKey();
+  if (!groqKey && !geminiKey) {
+    showToast('Vui lòng nhập Groq hoặc Gemini API Key trước nhé!');
+    configureGroqKey();
+    groqKey = getGroqApiKey();
+    if (!groqKey) {
+      geminiKey = getGeminiApiKey();
+      if (!geminiKey) return;
+    }
+  }
+
+  const list = mode === 'drawer' ? state.chatDrawer : state.chatMain;
   list.push({ role: 'user', text: clean });
-  list.push({ role: 'bot', text: 'Đang suy nghĩ...' });
-  renderAiMessages(target);
+  const botIdx = list.push({ role: 'bot', text: 'Đang suy nghĩ...' }) - 1;
+  htvAiBusy[mode] = true;
+  renderAiMessages(mode);
+
+  const systemInstruction = buildSocraticSystemInstruction();
+  let lastErr = null;
+  let replied = false;
 
   try {
-    const payload = {
-      model: HTV_GEMINI_MODEL,
-      input: clean,
-      system_instruction: buildSocraticSystemInstruction(),
-      generation_config: { temperature: 0.4 }
-    };
-    if (state.aiPrevId[target]) {
-      payload.previous_interaction_id = state.aiPrevId[target];
+    // 1) Ưu tiên Groq (phản hồi siêu nhanh)
+    if (groqKey) {
+      const gRes = await htvCallGroqWithFallback(list, botIdx, mode, systemInstruction, groqKey);
+      if (gRes.ok) {
+        list[botIdx] = { role: 'bot', text: gRes.text };
+        replied = true;
+      } else {
+        lastErr = gRes.error;
+      }
     }
 
-    const res = await fetch(HTV_GEMINI_ENDPOINT, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': getGeminiApiKey()
-      },
-      body: JSON.stringify(payload)
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      throw new Error((data && data.error && data.error.message) || ('HTTP ' + res.status));
+    // 2) Dự phòng sang Gemini nếu chưa có Groq hoặc Groq bận/lỗi
+    if (!replied && geminiKey) {
+      if (groqKey) {
+        list[botIdx] = { role: 'bot', text: 'Groq đang bận, đang chuyển sang Gemini...' };
+        renderAiMessages(mode);
+      }
+      const mRes = await htvCallGeminiWithFallback(list, botIdx, mode, clean, systemInstruction, geminiKey);
+      if (mRes.ok) {
+        list[botIdx] = { role: 'bot', text: mRes.text };
+        replied = true;
+      } else {
+        lastErr = mRes.error;
+      }
     }
 
-    state.aiPrevId[target] = data.id || state.aiPrevId[target];
-    const reply = data.output_text ||
-      (Array.isArray(data.outputs) ? data.outputs.map(function (x) { return x && x.text ? x.text : ''; }).join('\n').trim() : '') ||
-      'Mình chưa nhận được câu trả lời rõ ràng, bạn thử hỏi lại nhé!';
-    list[list.length - 1] = { role: 'bot', text: reply };
-  } catch (err) {
-    list[list.length - 1] = {
-      role: 'bot',
-      text: 'Lỗi kết nối Gemini API: ' + (err && err.message ? err.message : err)
-    };
+    if (!replied) {
+      const rawMsg = (lastErr && lastErr.message) ? lastErr.message : 'Không thể kết nối máy chủ.';
+      const isNetworkErr = rawMsg.toLowerCase().indexOf('failed to fetch') !== -1 || rawMsg.toLowerCase().indexOf('network') !== -1;
+      list[botIdx] = {
+        role: 'bot',
+        text: isNetworkErr
+          ? 'Không kết nối được tới máy chủ AI (mạng bị ngắt hoặc quá chậm). Bạn kiểm tra Wi-Fi/4G, tắt VPN (nếu có) rồi thử gửi lại nhé!'
+          : 'Lỗi kết nối AI: ' + rawMsg
+      };
+    }
+  } finally {
+    htvAiBusy[mode] = false;
+    renderAiMessages(mode);
   }
-  renderAiMessages(target);
 }
 
 function sendQuickPrompt(promptText, isDrawer) {
