@@ -1053,7 +1053,8 @@ const HTV_AI_TIMEOUT_MS = 12000;
 // Quy tắc định dạng từng loại key
 const HTV_KEY_RULES = {};
 HTV_KEY_RULES[HTV_GROQ_KEY_STORAGE] = { prefixes: ['gsk_'], minLen: 25, example: 'gsk_...' };
-HTV_KEY_RULES[HTV_GEMINI_KEY_STORAGE] = { prefixes: ['AIza'], minLen: 30, example: 'AIza...' };
+// Không ép tiền tố: định dạng key Gemini có thể thay đổi, key thật được xác nhận bằng kiểm tra trực tuyến
+HTV_KEY_RULES[HTV_GEMINI_KEY_STORAGE] = { prefixes: null, minLen: 20, example: 'chuỗi key lấy từ aistudio.google.com' };
 HTV_KEY_RULES[HTV_OPENROUTER_KEY_STORAGE] = { prefixes: ['sk-or-'], minLen: 30, example: 'sk-or-v1-...' };
 HTV_KEY_RULES[HTV_MISTRAL_KEY_STORAGE] = { prefixes: null, minLen: 20, example: 'chuỗi ký tự từ console.mistral.ai' };
 HTV_KEY_RULES[HTV_GITHUB_KEY_STORAGE] = { prefixes: ['ghp_', 'github_pat_'], minLen: 20, example: 'ghp_... hoặc github_pat_...' };
@@ -1135,7 +1136,9 @@ async function htvVerifyApiKeyLive(storageKey, clean) {
       if (data && data.error && data.error.message) detail = data.error.message;
       else if (data && data.message) detail = data.message;
     } catch (_) {}
-    if (res.status === 401 || res.status === 403 || res.status === 404) {
+    // Gemini trả 400 (API_KEY_INVALID) khi key sai, nên riêng Gemini coi 400 là key không hợp lệ
+    const geminiBadKey = storageKey === HTV_GEMINI_KEY_STORAGE && res.status === 400;
+    if (res.status === 401 || res.status === 403 || res.status === 404 || geminiBadKey) {
       return { status: 'invalid', message: detail };
     }
     return { status: 'network', message: detail };
