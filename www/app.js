@@ -2887,7 +2887,7 @@ async function htvCallOpenAiCompatible(providerName, endpoint, models, list, bot
   for (let i = 0; i < models.length; i++) {
     const model = models[i];
     try {
-      const body = { model: model, messages: messages, temperature: htvAiMode === 'code' ? 0.2 : 0.4 };
+      const body = { model: model, messages: messages, temperature: htvAiMode === 'code' ? 0.2 : 0.4, max_tokens: 1500 };
       if (model.indexOf('qwen/') === 0) body.reasoning_effort = 'none';
       const headers = Object.assign({
         'Content-Type': 'application/json',
@@ -2900,7 +2900,12 @@ async function htvCallOpenAiCompatible(providerName, endpoint, models, list, bot
       );
       const reply = String((data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '').trim();
       if (!reply) {
-        lastErr = new Error(providerName + ' trả về nội dung rỗng');
+        const choice = data && data.choices && data.choices[0];
+        const apiErr = data && data.error && (data.error.message || data.error);
+        const detail = apiErr
+          ? String(apiErr)
+          : (choice && choice.finish_reason ? 'lý do dừng: ' + choice.finish_reason : 'không có nội dung');
+        lastErr = new Error(providerName + ' (' + model + ') trả về rỗng: ' + detail);
         continue;
       }
       return { ok: true, text: reply };
@@ -3114,7 +3119,10 @@ async function sendMessageToGemini(text, target) {
         break;
       }
       lastErr = pRes && pRes.error;
-      const errMsg = (lastErr && lastErr.message) ? String(lastErr.message) : 'Không phản hồi';
+      let errMsg = (lastErr && lastErr.message) ? String(lastErr.message) : 'Không phản hồi';
+      if (lastErr && lastErr.status === 402) {
+        errMsg = 'Tài khoản chưa có số dư hoặc chưa bật thanh toán (HTTP 402). Key vẫn hợp lệ, cần kiểm tra billing trên trang của nhà cung cấp.';
+      }
       provErrors.push('- **' + prov.name + '**: ' + errMsg);
     }
 
@@ -3126,7 +3134,10 @@ async function sendMessageToGemini(text, target) {
         role: 'bot',
         text: isNetworkErr
           ? 'Không kết nối được tới máy chủ AI (mạng bị ngắt hoặc quá chậm). Bạn kiểm tra Wi-Fi/4G, tắt VPN (nếu có) rồi thử gửi lại nhé!'
-          : 'Không gọi được các AI đang bật:\n' + provErrors.join('\n') + '\n\nMẹo: Nếu thấy **OpenRouter: User not found**, hãy kiểm tra hoặc dán lại OpenRouter API Key trong Menu Phụ Huynh.'
+          : 'Không gọi được các AI đang bật:\n' + provErrors.join('\n') +
+            (provErrors.some(function (e) { return e.indexOf('**OpenRouter**') !== -1 && e.indexOf('User not found') !== -1; })
+              ? '\n\nMẹo: OpenRouter báo "User not found", hãy kiểm tra hoặc dán lại OpenRouter API Key trong Menu Phụ Huynh.'
+              : '')
       };
     }
   } finally {
