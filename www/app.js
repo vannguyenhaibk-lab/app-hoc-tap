@@ -300,6 +300,62 @@ function deleteTimetableItem(itemId) {
   htvPersistAndSync('Đã xóa tiết học khỏi thời khóa biểu.');
 }
 
+let htvTkbSelectedDay = 'Thứ 2';
+
+function htvGetDaySlotValue(kidId, day, slotLabel) {
+  const found = (state.timetable || []).find(function (item) {
+    return item.kidId === kidId && item.day === day && item.slot === slotLabel;
+  });
+  return found ? String(found.subject || '') : '';
+}
+
+function htvSelectTkbDay(day) {
+  htvTkbSelectedDay = HTV_DAYS.indexOf(day) !== -1 ? day : 'Thứ 2';
+  renderTimetableView();
+}
+
+function htvSaveDayTimetable(event) {
+  if (event) event.preventDefault();
+  htvEnsureKidsState();
+  const activeKid = state.kids.find(function (k) { return k.id === state.activeKidId; }) || state.kids[0];
+  if (!activeKid) return;
+
+  const dayEl = document.getElementById('htv-tkb-day-select');
+  const day = (dayEl && dayEl.value) || htvTkbSelectedDay || 'Thứ 2';
+  htvTkbSelectedDay = day;
+
+  const slotDefs = [
+    { id: 'htv-tkb-s1', label: 'Sáng 1' },
+    { id: 'htv-tkb-s2', label: 'Sáng 2' },
+    { id: 'htv-tkb-c1', label: 'Chiều 1' },
+    { id: 'htv-tkb-c2', label: 'Chiều 2' }
+  ];
+
+  // Xoá 4 ô cũ của đúng bé & ngày này để cập nhật gọn gàng, không bị trùng lặp
+  state.timetable = (state.timetable || []).filter(function (item) {
+    return !(item.kidId === activeKid.id && item.day === day &&
+      (item.slot === 'Sáng 1' || item.slot === 'Sáng 2' || item.slot === 'Chiều 1' || item.slot === 'Chiều 2'));
+  });
+
+  let savedCount = 0;
+  slotDefs.forEach(function (def) {
+    const el = document.getElementById(def.id);
+    const val = String((el && el.value) || '').trim();
+    if (!val) return;
+    state.timetable.push({
+      id: 'tkb-' + Date.now() + '-' + savedCount + '-' + Math.random().toString(36).slice(2, 5),
+      kidId: activeKid.id,
+      day: day,
+      slot: def.label,
+      subject: val,
+      note: ''
+    });
+    savedCount += 1;
+  });
+
+  htvPersistAndSync('Đã lưu thời khóa biểu ' + day + ' cho ' + activeKid.name + ' (' + savedCount + ' nội dung).');
+}
+
 function renderTimetableView() {
   htvEnsureKidsState();
   const activeKid = state.kids.find(function (k) { return k.id === state.activeKidId; }) || state.kids[0];
@@ -311,26 +367,65 @@ function renderTimetableView() {
 
   const roleLabel = document.getElementById('tkb-role-label');
   if (roleLabel) {
-    roleLabel.textContent = state.roleMode === 'parent' ? 'Phụ huynh' : 'Chế độ Bé (xem & nhận TKB)';
+    roleLabel.textContent = state.roleMode === 'parent' ? 'Phụ huynh' : 'Chế độ Bé (xem & nhập TKB)';
   }
+
+  // Ẩn form cũ 1 ô nếu còn trong index.html để tránh trùng lặp
+  const oldCard = document.getElementById('parent-timetable-form-card');
+  if (oldCard) oldCard.classList.add('hidden');
 
   renderKidsSelector('tkb-kid-selector');
 
   const container = document.getElementById('timetable-grid-container');
-  if (!container) return;
+  if (!container || !activeKid) return;
+
+  const s1 = htvGetDaySlotValue(activeKid.id, htvTkbSelectedDay, 'Sáng 1');
+  const s2 = htvGetDaySlotValue(activeKid.id, htvTkbSelectedDay, 'Sáng 2');
+  const c1 = htvGetDaySlotValue(activeKid.id, htvTkbSelectedDay, 'Chiều 1');
+  const c2 = htvGetDaySlotValue(activeKid.id, htvTkbSelectedDay, 'Chiều 2');
+
+  const formHtml =
+    '<form onsubmit="htvSaveDayTimetable(event)" class="bg-white rounded-2xl border border-indigo-200 shadow-sm p-4 space-y-3 mb-4">' +
+      '<div class="flex items-center justify-between gap-2">' +
+        '<h4 class="font-extrabold text-sm text-indigo-800">🗓️ Nhập thời khóa biểu 1 ngày</h4>' +
+        '<span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700">' + htvEscapeHtml(activeKid.name) + '</span>' +
+      '</div>' +
+      '<div>' +
+        '<label class="block text-xs font-bold text-slate-600 mb-1">Chọn thứ</label>' +
+        '<select id="htv-tkb-day-select" onchange="htvSelectTkbDay(this.value)" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-slate-50 font-semibold text-slate-800">' +
+          HTV_DAYS.map(function (d) {
+            return '<option value="' + htvEscapeAttr(d) + '"' + (d === htvTkbSelectedDay ? ' selected' : '') + '>' + htvEscapeHtml(d) + '</option>';
+          }).join('') +
+        '</select>' +
+      '</div>' +
+      '<div class="space-y-2">' +
+        '<div class="text-xs font-extrabold text-amber-700">☀️ Buổi sáng (2 nội dung)</div>' +
+        '<input id="htv-tkb-s1" type="text" value="' + htvEscapeAttr(s1) + '" placeholder="Sáng 1 (vd: Toán - Nhân phân số)" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />' +
+        '<input id="htv-tkb-s2" type="text" value="' + htvEscapeAttr(s2) + '" placeholder="Sáng 2 (vd: Tiếng Việt - Đọc hiểu)" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />' +
+      '</div>' +
+      '<div class="space-y-2">' +
+        '<div class="text-xs font-extrabold text-blue-700">🌙 Buổi chiều (2 nội dung)</div>' +
+        '<input id="htv-tkb-c1" type="text" value="' + htvEscapeAttr(c1) + '" placeholder="Chiều 1 (vd: Tiếng Anh - Từ vựng)" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />' +
+        '<input id="htv-tkb-c2" type="text" value="' + htvEscapeAttr(c2) + '" placeholder="Chiều 2 (vd: Tin học / Luyện đọc)" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />' +
+      '</div>' +
+      '<button type="submit" class="w-full py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-bold shadow-sm">💾 Lưu thời khóa biểu ' + htvEscapeHtml(htvTkbSelectedDay) + '</button>' +
+    '</form>';
 
   const kidItems = state.timetable.filter(function (item) {
-    return activeKid && item.kidId === activeKid.id;
+    return item.kidId === activeKid.id;
   });
 
-  container.innerHTML = HTV_DAYS.map(function (day) {
+  const daysHtml = HTV_DAYS.map(function (day) {
     const dayItems = kidItems.filter(function (item) { return item.day === day; });
     const rowsHtml = dayItems.length
       ? dayItems.map(function (item) {
+          const isMorning = String(item.slot || '').indexOf('Sáng') === 0;
           return (
             '<div class="flex items-start justify-between gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-100">' +
               '<div>' +
-                '<div class="text-[11px] font-bold text-indigo-700">' + htvEscapeHtml(item.slot) + '</div>' +
+                '<div class="text-[11px] font-bold ' + (isMorning ? 'text-amber-700' : 'text-blue-700') + '">' +
+                  (isMorning ? '☀️ ' : '🌙 ') + htvEscapeHtml(item.slot) +
+                '</div>' +
                 '<div class="text-sm font-bold text-slate-800">' + htvEscapeHtml(item.subject) + '</div>' +
                 (item.note ? '<div class="text-xs text-slate-500 mt-0.5">' + htvEscapeHtml(item.note) + '</div>' : '') +
               '</div>' +
@@ -338,18 +433,23 @@ function renderTimetableView() {
             '</div>'
           );
         }).join('')
-      : '<div class="text-xs text-slate-400 italic py-2">Chưa có tiết học</div>';
+      : '<div class="text-xs text-slate-400 italic py-2">Chưa có nội dung</div>';
 
     return (
       '<div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-4 space-y-2.5">' +
         '<div class="flex items-center justify-between border-b border-slate-100 pb-2">' +
           '<h4 class="font-extrabold text-sm text-slate-800">' + htvEscapeHtml(day) + '</h4>' +
-          '<span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700">' + dayItems.length + ' tiết</span>' +
+          '<div class="flex items-center gap-1.5">' +
+            '<span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700">' + dayItems.length + ' mục</span>' +
+            '<button type="button" onclick="htvSelectTkbDay(\'' + htvEscapeAttr(day) + '\')" class="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 border border-slate-200">Sửa</button>' +
+          '</div>' +
         '</div>' +
         '<div class="space-y-2">' + rowsHtml + '</div>' +
       '</div>'
     );
   }).join('');
+
+  container.innerHTML = formHtml + daysHtml;
 }
 
 function renderTasksView() {
@@ -485,6 +585,7 @@ function switchTab(tab) {
   if (tab === 'advanced') renderAdvancedView();
   if (tab === 'ai') renderAiMessages('main');
   htvBindHeaderParentTap();
+  htvPullParentMissionsFromCloud();
   if (window.lucide && typeof window.lucide.createIcons === 'function') {
     window.lucide.createIcons();
   }
@@ -940,26 +1041,178 @@ function renderAdvancedView() {
 /* === AI GIA SƯ: HỖ TRỢ GROQ (SIÊU NHANH) + GEMINI (BYOK - LƯU KEY TRÊN ĐIỆN THOẠI) === */
 const HTV_GEMINI_KEY_STORAGE = 'HTV_GEMINI_API_KEY';
 const HTV_GROQ_KEY_STORAGE = 'HTV_GROQ_API_KEY';
+const HTV_OPENROUTER_KEY_STORAGE = 'HTV_OPENROUTER_API_KEY';
+const HTV_CEREBRAS_KEY_STORAGE = 'HTV_CEREBRAS_API_KEY';
+const HTV_MISTRAL_KEY_STORAGE = 'HTV_MISTRAL_API_KEY';
+const HTV_GITHUB_KEY_STORAGE = 'HTV_GITHUB_MODELS_KEY';
+const HTV_GITHUB_REPO_TOKEN_STORAGE = 'HTV_GITHUB_REPO_TOKEN';
+const HTV_CF_ACCOUNT_STORAGE = 'HTV_CF_ACCOUNT_ID';
+const HTV_CF_TOKEN_STORAGE = 'HTV_CF_API_TOKEN';
+
 const HTV_GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/interactions';
 const HTV_GROQ_ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions';
+const HTV_OPENROUTER_ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
+const HTV_CEREBRAS_ENDPOINT = 'https://api.cerebras.ai/v1/chat/completions';
+const HTV_MISTRAL_ENDPOINT = 'https://api.mistral.ai/v1/chat/completions';
+const HTV_GITHUB_ENDPOINT = 'https://models.github.ai/inference/chat/completions';
 
-// Ưu tiên model nhanh & ổn định nhất trên Free Tier, tự động đổi model nếu bận/chậm
-const HTV_GROQ_MODELS = [
-  'openai/gpt-oss-20b',
-  'qwen/qwen3.8-27b',
-  'openai/gpt-oss-120b'
-];
-const HTV_GEMINI_MODELS = [
-  'gemini-3.5-flash-lite',
-  'gemini-3.1-flash-lite',
-  'gemini-3.8-flash',
-  'gemini-4-hydrogen'
-];
+// Danh sách model ưu tiên trên Free Tier cho từng nền tảng
+const HTV_GROQ_MODELS = ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-120b'];
+const HTV_GEMINI_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.8-flash', 'gemini-4-hydrogen'];
+const HTV_OPENROUTER_MODELS = ['openai/gpt-oss-120b:free', 'openai/gpt-oss-20b:free', 'meta-llama/llama-3.3-70b-instruct:free', 'openrouter/free'];
+const HTV_CEREBRAS_MODELS = ['gpt-oss-120b', 'qwen-3-235b-a22b-instruct-2507', 'llama-3.3-70b'];
+const HTV_MISTRAL_MODELS_TUTOR = ['mistral-small-latest', 'codestral-latest'];
+const HTV_MISTRAL_MODELS_CODE = ['codestral-latest', 'mistral-small-latest'];
+const HTV_GITHUB_MODELS = ['openai/gpt-4.1-mini', 'openai/gpt-4o-mini'];
+const HTV_CLOUDFLARE_MODELS = ['@cf/meta/llama-3.1-8b-instruct', '@cf/meta/llama-3.3-70b-instruct-fp8-fast'];
 const HTV_AI_TIMEOUT_MS = 12000;
 
+function htvGetStoredTrim(key) {
+  try { return (localStorage.getItem(key) || '').trim(); } catch (_) { return ''; }
+}
+
+function htvConfigureSimpleKey(storageKey, label, hintUrl) {
+  const current = htvGetStoredTrim(storageKey);
+  const input = window.prompt(
+    'Nhập ' + label + ' (lấy miễn phí tại ' + hintUrl + ', chỉ lưu trên máy này).\nĐể trống nếu muốn xoá khoá:',
+    current
+  );
+  if (input === null) return;
+  try {
+    const clean = input.trim();
+    if (clean) {
+      localStorage.setItem(storageKey, clean);
+      showToast('Đã lưu ' + label + ' trên máy này.');
+    } else {
+      localStorage.removeItem(storageKey);
+      showToast('Đã xoá ' + label + '.');
+    }
+  } catch (_) {}
+  renderAiMessages('main');
+  renderAiMessages('drawer');
+}
+
+function configureOpenRouterKey() { htvConfigureSimpleKey(HTV_OPENROUTER_KEY_STORAGE, 'OpenRouter API Key', 'openrouter.ai/keys'); }
+function configureCerebrasKey() { htvConfigureSimpleKey(HTV_CEREBRAS_KEY_STORAGE, 'Cerebras API Key', 'cloud.cerebras.ai'); }
+function configureMistralKey() { htvConfigureSimpleKey(HTV_MISTRAL_KEY_STORAGE, 'Mistral API Key', 'console.mistral.ai'); }
+function configureGithubModelsKey() { htvConfigureSimpleKey(HTV_GITHUB_KEY_STORAGE, 'GitHub Models Token (models:read)', 'github.com/settings/tokens'); }
+function configureGithubRepoToken() { htvConfigureSimpleKey(HTV_GITHUB_REPO_TOKEN_STORAGE, 'GitHub Repo Token (quyền tạo repo & ghi file)', 'github.com/settings/tokens'); }
+
+function configureCloudflareAi() {
+  const curAcc = htvGetStoredTrim(HTV_CF_ACCOUNT_STORAGE);
+  const curTok = htvGetStoredTrim(HTV_CF_TOKEN_STORAGE);
+  const acc = window.prompt('Nhập Cloudflare Account ID (để trống nếu muốn tắt):', curAcc);
+  if (acc === null) return;
+  const tok = window.prompt('Nhập Cloudflare API Token (Workers AI Read/Run):', curTok);
+  if (tok === null) return;
+  try {
+    const cleanAcc = acc.trim();
+    const cleanTok = tok.trim();
+    if (cleanAcc && cleanTok) {
+      localStorage.setItem(HTV_CF_ACCOUNT_STORAGE, cleanAcc);
+      localStorage.setItem(HTV_CF_TOKEN_STORAGE, cleanTok);
+      showToast('Đã lưu cấu hình Cloudflare Workers AI.');
+    } else {
+      localStorage.removeItem(HTV_CF_ACCOUNT_STORAGE);
+      localStorage.removeItem(HTV_CF_TOKEN_STORAGE);
+      showToast('Đã xoá cấu hình Cloudflare Workers AI.');
+    }
+  } catch (_) {}
+  renderAiMessages('main');
+  renderAiMessages('drawer');
+}
+
+function htvCountConfiguredAiProviders() {
+  let n = 0;
+  if (getGroqApiKey()) n++;
+  if (getGeminiApiKey()) n++;
+  if (htvGetStoredTrim(HTV_OPENROUTER_KEY_STORAGE)) n++;
+  if (htvGetStoredTrim(HTV_CEREBRAS_KEY_STORAGE)) n++;
+  if (htvGetStoredTrim(HTV_MISTRAL_KEY_STORAGE)) n++;
+  if (htvGetStoredTrim(HTV_GITHUB_KEY_STORAGE)) n++;
+  if (htvGetStoredTrim(HTV_CF_ACCOUNT_STORAGE) && htvGetStoredTrim(HTV_CF_TOKEN_STORAGE)) n++;
+  return n;
+}
+
 window.state.aiPrevId = window.state.aiPrevId || { main: null, drawer: null };
+window.state.aiChatBuckets = (window.state.aiChatBuckets && typeof window.state.aiChatBuckets === 'object') ? window.state.aiChatBuckets : {};
+window.state.aiPrevBuckets = (window.state.aiPrevBuckets && typeof window.state.aiPrevBuckets === 'object') ? window.state.aiPrevBuckets : {};
+window.state.aiSubject = window.state.aiSubject || 'toan';
 window.state.chatMain = Array.isArray(window.state.chatMain) ? window.state.chatMain : [];
 window.state.chatDrawer = Array.isArray(window.state.chatDrawer) ? window.state.chatDrawer : [];
+
+function htvGetAiSubjectsForCurrentGrade() {
+  const g = Number(state.grade) || 3;
+  const loaded = (typeof htvGetLoadedGradeSubjects === 'function') ? htvGetLoadedGradeSubjects(g) : [];
+  if (loaded && loaded.length) {
+    return loaded.map(function (k) {
+      return { key: String(k), label: (typeof htvGetSubjectLabel === 'function') ? htvGetSubjectLabel(k) : String(k) };
+    });
+  }
+  if (g <= 5) {
+    return [
+      { key: 'toan', label: 'Toán' },
+      { key: 'tiengviet', label: 'Tiếng Việt' },
+      { key: 'tienganh', label: 'Tiếng Anh' },
+      { key: 'tnxh', label: 'TN&XH' },
+      { key: 'tinhoc', label: 'Tin học' },
+      { key: 'congnghe', label: 'Công nghệ' }
+    ];
+  }
+  return [
+    { key: 'toan', label: 'Toán' },
+    { key: 'nguvan', label: 'Ngữ văn' },
+    { key: 'tienganh', label: 'Tiếng Anh' },
+    { key: 'khtn', label: 'KHTN' },
+    { key: 'lsdl', label: 'LS&ĐL' },
+    { key: 'tinhoc', label: 'Tin học' },
+    { key: 'congnghe', label: 'Công nghệ' }
+  ];
+}
+
+function htvEnsureValidAiSubject() {
+  const list = htvGetAiSubjectsForCurrentGrade();
+  const exists = list.find(function (s) { return s.key === state.aiSubject; });
+  if (!exists && list.length) {
+    state.aiSubject = list[0].key;
+  }
+  return list.find(function (s) { return s.key === state.aiSubject; }) || { key: 'toan', label: 'Toán' };
+}
+
+function htvSelectAiSubject(subjectKey) {
+  state.aiSubject = String(subjectKey || 'toan');
+  htvPendingMissionAsk.main = false;
+  htvPendingMissionAsk.drawer = false;
+  renderAiMessages('main');
+  renderAiMessages('drawer');
+}
+
+function htvGetAiChannelKey(target) {
+  const mode = target === 'drawer' ? 'drawer' : 'main';
+  const scope = (typeof htvGetMissionScopeKey === 'function') ? htvGetMissionScopeKey() : ('grade_' + (Number(state.grade) || 3));
+  if (htvAiMode === 'code') return mode + ':code:' + scope;
+  if (htvAiMode === 'parent') return mode + ':parent:' + scope;
+  const sub = htvEnsureValidAiSubject();
+  return mode + ':tutor:' + scope + ':' + sub.key;
+}
+
+function htvGetActiveChatList(target) {
+  const key = htvGetAiChannelKey(target);
+  if (!Array.isArray(window.state.aiChatBuckets[key])) {
+    window.state.aiChatBuckets[key] = [];
+  }
+  return window.state.aiChatBuckets[key];
+}
+
+function htvGetActivePrevId(target) {
+  const key = htvGetAiChannelKey(target);
+  return window.state.aiPrevBuckets[key] || null;
+}
+
+function htvSetActivePrevId(target, id) {
+  const key = htvGetAiChannelKey(target);
+  window.state.aiPrevBuckets[key] = id || null;
+}
 const htvAiBusy = { main: false, drawer: false };
 const HTV_AUTO_SPEAK_KEY = 'HTV_AI_AUTO_SPEAK';
 const HTV_PARENT_PIN_KEY = 'HTV_PARENT_PIN';
@@ -1045,6 +1298,112 @@ function htvClearTodayParentMissions() {
   }
 }
 
+const HTV_SB_URL_KEY = 'HTV_SB_MISSION_URL';
+const HTV_SB_ANON_KEY = 'HTV_SB_MISSION_ANON';
+const HTV_SB_TABLE = 'htv_parent_missions';
+
+function htvGetSupabaseMissionConfig() {
+  const winCfg = window.HTV_SUPABASE_CONFIG || {};
+  let url = '';
+  let anonKey = '';
+  try {
+    url = (localStorage.getItem(HTV_SB_URL_KEY) || winCfg.url || '').trim().replace(/\/+$/, '');
+    anonKey = (localStorage.getItem(HTV_SB_ANON_KEY) || winCfg.anonKey || winCfg.key || '').trim();
+  } catch (_) {
+    url = String(winCfg.url || '').trim().replace(/\/+$/, '');
+    anonKey = String(winCfg.anonKey || winCfg.key || '').trim();
+  }
+  const familyCode = String((state && state.familyCode) || 'GIADINH123').trim().toUpperCase();
+  if (!url || !anonKey) return null;
+  return { url: url, anonKey: anonKey, familyCode: familyCode };
+}
+
+function htvConfigureSupabaseMissions() {
+  const cur = htvGetSupabaseMissionConfig() || { url: '', anonKey: '', familyCode: state.familyCode || 'GIADINH123' };
+  const nextUrl = window.prompt('Nhập Supabase Project URL (vd: https://xxxx.supabase.co):', cur.url);
+  if (nextUrl === null) return;
+  const nextKey = window.prompt('Nhập Supabase anon public key:', cur.anonKey);
+  if (nextKey === null) return;
+  const nextCode = window.prompt('Nhập Mã gia đình dùng chung giữa máy bố mẹ và máy bé (vd: GIADINH123):', cur.familyCode);
+  if (nextCode === null) return;
+  try {
+    const cleanUrl = nextUrl.trim().replace(/\/+$/, '');
+    const cleanKey = nextKey.trim();
+    const cleanCode = (nextCode.trim() || 'GIADINH123').toUpperCase();
+    if (cleanUrl && cleanKey) {
+      localStorage.setItem(HTV_SB_URL_KEY, cleanUrl);
+      localStorage.setItem(HTV_SB_ANON_KEY, cleanKey);
+    } else {
+      localStorage.removeItem(HTV_SB_URL_KEY);
+      localStorage.removeItem(HTV_SB_ANON_KEY);
+    }
+    state.familyCode = cleanCode;
+    if (typeof saveState === 'function') saveState();
+    showToast(cleanUrl && cleanKey ? ('Đã lưu cấu hình đồng bộ (' + cleanCode + ').') : 'Đã tắt đồng bộ Supabase cho nhiệm vụ.');
+  } catch (_) {}
+  htvPullParentMissionsFromCloud();
+}
+
+async function htvPushParentMissionsToCloud(scopeKey, missionsArr) {
+  const cfg = htvGetSupabaseMissionConfig();
+  if (!cfg) return false;
+  const today = htvTodayKey();
+  try {
+    const res = await fetch(cfg.url + '/rest/v1/' + HTV_SB_TABLE + '?on_conflict=family_code,mission_date,scope_key', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'apikey': cfg.anonKey,
+        'Authorization': 'Bearer ' + cfg.anonKey,
+        'Prefer': 'resolution=merge-duplicates'
+      },
+      body: JSON.stringify([{
+        family_code: cfg.familyCode,
+        mission_date: today,
+        scope_key: scopeKey,
+        missions: Array.isArray(missionsArr) ? missionsArr : [],
+        updated_at: new Date().toISOString()
+      }])
+    });
+    return res.ok;
+  } catch (_) {
+    return false;
+  }
+}
+
+async function htvPullParentMissionsFromCloud() {
+  const cfg = htvGetSupabaseMissionConfig();
+  if (!cfg) return false;
+  const today = htvTodayKey();
+  try {
+    const url = cfg.url + '/rest/v1/' + HTV_SB_TABLE +
+      '?family_code=eq.' + encodeURIComponent(cfg.familyCode) +
+      '&mission_date=eq.' + encodeURIComponent(today) +
+      '&select=scope_key,missions';
+    const res = await fetch(url, {
+      method: 'GET',
+      headers: {
+        'apikey': cfg.anonKey,
+        'Authorization': 'Bearer ' + cfg.anonKey
+      }
+    });
+    if (!res.ok) return false;
+    const rows = await res.json();
+    if (!Array.isArray(rows)) return false;
+    const all = htvLoadAllParentMissions();
+    all[today] = {};
+    rows.forEach(function (row) {
+      if (row && row.scope_key && Array.isArray(row.missions) && row.missions.length) {
+        all[today][row.scope_key] = row.missions;
+      }
+    });
+    try { localStorage.setItem(HTV_PARENT_MISSIONS_KEY, JSON.stringify(all)); } catch (_) {}
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
 function htvIsAffirmativeReply(text) {
   const s = String(text || '').toLowerCase().trim()
     .replace(/[.!?,;:]+/g, ' ')
@@ -1097,22 +1456,31 @@ function htvOpenParentMenu() {
     showToast('Sai mã PIN phụ huynh!');
     return;
   }
-  const hasGroq = Boolean(getGroqApiKey());
-  const hasGemini = Boolean(getGeminiApiKey());
+  const tag = function (ok) { return ok ? '✅' : '➕'; };
   const choice = window.prompt(
-    '⚙️ CÀI ĐẶT PHỤ HUYNH (Nhập số 1-4):\n' +
-    '1. ' + (hasGroq ? 'Đổi / Xoá' : 'Nhập') + ' Groq API Key\n' +
-    '2. ' + (hasGemini ? 'Đổi / Xoá' : 'Nhập') + ' Gemini API Key\n' +
-    '3. Đổi mã PIN phụ huynh\n' +
-    '4. Chuyển chế độ AI (hiện tại: ' + (htvAiMode === 'code' ? 'Lập trình' : 'Gia sư học tập') + ')'
+    '⚙️ CÀI ĐẶT PHỤ HUYNH (Nhập số 1-11):\n' +
+    '1. ' + tag(getGroqApiKey()) + ' Groq API Key\n' +
+    '2. ' + tag(getGeminiApiKey()) + ' Gemini API Key\n' +
+    '3. ' + tag(htvGetStoredTrim(HTV_OPENROUTER_KEY_STORAGE)) + ' OpenRouter API Key (:free)\n' +
+    '4. ' + tag(htvGetStoredTrim(HTV_CEREBRAS_KEY_STORAGE)) + ' Cerebras API Key\n' +
+    '5. ' + tag(htvGetStoredTrim(HTV_MISTRAL_KEY_STORAGE)) + ' Mistral API Key (Codestral)\n' +
+    '6. ' + tag(htvGetStoredTrim(HTV_GITHUB_KEY_STORAGE)) + ' GitHub Models Token\n' +
+    '7. ' + tag(htvGetStoredTrim(HTV_CF_ACCOUNT_STORAGE) && htvGetStoredTrim(HTV_CF_TOKEN_STORAGE)) + ' Cloudflare Workers AI\n' +
+    '8. Đổi mã PIN phụ huynh\n' +
+    '9. Chuyển chế độ AI (hiện tại: ' + (htvAiMode === 'code' ? 'Lập trình' : (htvAiMode === 'parent' ? 'Phụ Huynh' : 'Học')) + ')\n' +
+    '10. Cài đặt đồng bộ Supabase cho nhiệm vụ\n' +
+    '11. ' + tag(htvGetStoredTrim(HTV_GITHUB_REPO_TOKEN_STORAGE)) + ' GitHub Repo Token (tạo dự án tự động)'
   );
   if (choice === null) return;
   const c = choice.trim();
-  if (c === '1') {
-    configureGroqKey();
-  } else if (c === '2') {
-    configureGeminiKey();
-  } else if (c === '3') {
+  if (c === '1') configureGroqKey();
+  else if (c === '2') configureGeminiKey();
+  else if (c === '3') configureOpenRouterKey();
+  else if (c === '4') configureCerebrasKey();
+  else if (c === '5') configureMistralKey();
+  else if (c === '6') configureGithubModelsKey();
+  else if (c === '7') configureCloudflareAi();
+  else if (c === '8') {
     const nextPin = window.prompt('Nhập mã PIN mới (4-6 chữ số):');
     if (nextPin === null) return;
     const cleanPin = nextPin.trim();
@@ -1122,8 +1490,12 @@ function htvOpenParentMenu() {
     }
     try { localStorage.setItem(HTV_PARENT_PIN_KEY, cleanPin); } catch (_) {}
     showToast('Đã đổi mã PIN phụ huynh thành công.');
-  } else if (c === '4') {
+  } else if (c === '9') {
     htvToggleAiMode();
+  } else if (c === '10') {
+    htvConfigureSupabaseMissions();
+  } else if (c === '11') {
+    configureGithubRepoToken();
   }
 }
 
@@ -1177,12 +1549,91 @@ function htvToggleAutoSpeak() {
   renderAiMessages('drawer');
 }
 
+let htvCurrentAudio = null;
+let htvAudioQueueCancel = false;
+
 function htvStopSpeaking() {
+  htvAudioQueueCancel = true;
   try {
     if (window.speechSynthesis && typeof window.speechSynthesis.cancel === 'function') {
       window.speechSynthesis.cancel();
     }
   } catch (_) {}
+  try {
+    if (htvCurrentAudio) {
+      htvCurrentAudio.pause();
+      htvCurrentAudio.currentTime = 0;
+      htvCurrentAudio = null;
+    }
+  } catch (_) {}
+}
+
+function htvSplitSpeechChunks(text, maxLen) {
+  const limit = maxLen || 160;
+  const parts = String(text || '').split(/(?<=[.!?;\n])\s+/);
+  const chunks = [];
+  let buf = '';
+  parts.forEach(function (part) {
+    const p = part.trim();
+    if (!p) return;
+    if ((buf + ' ' + p).trim().length <= limit) {
+      buf = (buf + ' ' + p).trim();
+    } else {
+      if (buf) chunks.push(buf);
+      if (p.length <= limit) {
+        buf = p;
+      } else {
+        const words = p.split(/\s+/);
+        let wbuf = '';
+        words.forEach(function (w) {
+          if ((wbuf + ' ' + w).trim().length <= limit) {
+            wbuf = (wbuf + ' ' + w).trim();
+          } else {
+            if (wbuf) chunks.push(wbuf);
+            wbuf = w;
+          }
+        });
+        buf = wbuf;
+      }
+    }
+  });
+  if (buf) chunks.push(buf);
+  return chunks;
+}
+
+function htvPlayAudioFallback(cleanText) {
+  if (typeof Audio !== 'function') {
+    showToast('Thiết bị này chưa hỗ trợ phát âm thanh.');
+    return;
+  }
+  const chunks = htvSplitSpeechChunks(cleanText, 160);
+  if (!chunks.length) return;
+  htvAudioQueueCancel = false;
+  let idx = 0;
+
+  function playNext() {
+    if (htvAudioQueueCancel || idx >= chunks.length) {
+      htvCurrentAudio = null;
+      return;
+    }
+    const q = encodeURIComponent(chunks[idx++]);
+    const url = 'https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=vi&q=' + q;
+    const audio = new Audio(url);
+    htvCurrentAudio = audio;
+    audio.onended = function () { playNext(); };
+    audio.onerror = function () {
+      htvCurrentAudio = null;
+      showToast('Không phát được giọng đọc (kiểm tra mạng Wi-Fi/4G nhé).');
+    };
+    const p = audio.play();
+    if (p && typeof p.catch === 'function') {
+      p.catch(function () {
+        htvCurrentAudio = null;
+        showToast('Không phát được giọng đọc (kiểm tra âm lượng hoặc mạng nhé).');
+      });
+    }
+  }
+  playNext();
 }
 
 function htvCleanTextForSpeech(raw) {
@@ -1205,30 +1656,33 @@ function htvCleanTextForSpeech(raw) {
 }
 
 function htvSpeakText(text) {
-  if (!window.speechSynthesis || typeof window.SpeechSynthesisUtterance !== 'function') {
-    showToast('Thiết bị này chưa hỗ trợ đọc giọng nói.');
-    return;
-  }
   const clean = htvCleanTextForSpeech(text);
   if (!clean) return;
-  try {
-    window.speechSynthesis.cancel();
-    const utter = new SpeechSynthesisUtterance(clean);
-    utter.lang = 'vi-VN';
-    utter.rate = 0.96;
-    utter.pitch = 1.02;
-    const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
-    const viVoice = voices.find(function (v) { return v.lang && v.lang.toLowerCase().indexOf('vi') === 0; });
-    if (viVoice) utter.voice = viVoice;
-    window.speechSynthesis.speak(utter);
-  } catch (_) {
-    showToast('Không thể phát giọng nói lúc này.');
+  htvStopSpeaking();
+
+  // 1) Dùng SpeechSynthesis nếu thiết bị/trình duyệt hỗ trợ
+  if (window.speechSynthesis && typeof window.SpeechSynthesisUtterance === 'function') {
+    try {
+      const utter = new SpeechSynthesisUtterance(clean);
+      utter.lang = 'vi-VN';
+      utter.rate = 0.96;
+      utter.pitch = 1.02;
+      const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+      const viVoice = voices.find(function (v) { return v.lang && v.lang.toLowerCase().indexOf('vi') === 0; });
+      if (viVoice) utter.voice = viVoice;
+      utter.onerror = function () { htvPlayAudioFallback(clean); };
+      window.speechSynthesis.speak(utter);
+      return;
+    } catch (_) {}
   }
+
+  // 2) Dự phòng bằng Audio TTS (chạy tốt trên Capacitor Android WebView)
+  htvPlayAudioFallback(clean);
 }
 
 function htvSpeakMessageByIndex(target, idx) {
   const mode = target === 'drawer' ? 'drawer' : 'main';
-  const list = mode === 'drawer' ? state.chatDrawer : state.chatMain;
+  const list = htvGetActiveChatList(mode);
   const msg = list && list[Number(idx)];
   if (!msg || !msg.text) return;
   htvSpeakText(msg.text);
@@ -1263,7 +1717,27 @@ function htvInjectMicButtons() {
   htvUpdateMicButtons();
 }
 
-function htvToggleVoiceInput(target) {
+async function htvEnsureMicPermission() {
+  if (navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function') {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (stream && typeof stream.getTracks === 'function') {
+        stream.getTracks().forEach(function (t) { try { t.stop(); } catch (_) {} });
+      }
+      return true;
+    } catch (err) {
+      const name = err && err.name ? String(err.name) : '';
+      if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+        showToast('Chưa được cấp quyền Micro! Bạn mở Cài đặt → Ứng dụng → Học Tập Việt → Quyền → bật Micro nhé.');
+        return false;
+      }
+      return false;
+    }
+  }
+  return true;
+}
+
+async function htvToggleVoiceInput(target) {
   const mode = target === 'drawer' ? 'drawer' : 'main';
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) {
@@ -1277,6 +1751,8 @@ function htvToggleVoiceInput(target) {
     return;
   }
   htvStopSpeaking();
+  const micOk = await htvEnsureMicPermission();
+  if (!micOk) return;
   try {
     if (htvRecognition) htvRecognition.stop();
   } catch (_) {}
@@ -1409,6 +1885,7 @@ function buildSocraticSystemInstruction() {
     'Bạn là Gia sư AI kiêm chuyên gia tâm lý học đường của ứng dụng Học Tập Việt. ' +
     'Hôm nay là ' + todayStr + '. ' +
     'Học sinh tên là ' + kidName + ' (Lớp ' + kidGrade + '). ' +
+    'Môn học hiện tại trong cửa sổ này: ' + htvEnsureValidAiSubject().label + '. ' +
     stageGuide + ' ' +
     'QUY TẮC TUYỆT ĐỐI VỀ BÀI TẬP: KHÔNG BAO GIỜ đưa đáp án cuối cùng, kết quả tính toán, hay lời giải trọn vẹn cho con (kể cả khi con xin đáp án hoặc nói làm không được). ' +
     'CHỈ trả lời theo 2 phần ngắn gọn: (1) Kiến thức / lý thuyết cần nhớ; (2) Cách suy nghĩ / gợi ý từng bước + 1 câu hỏi gợi mở nhỏ để con tự làm ra kết quả. ' +
@@ -1430,11 +1907,453 @@ function htvFormatInlineMd(text) {
   out = out.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
   out = out.replace(/(^|[\s(>])\*([^\s*][^*]*?)\*(?=[\s)<.,!?;:]|$)/g, '$1<em>$2</em>');
   out = out.replace(/`([^`]+)`/g, '<code class="px-1 py-0.5 rounded bg-slate-100 text-indigo-700 text-[0.9em]">$1</code>');
+  out = out.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer" class="underline text-indigo-600 font-semibold break-all">$1</a>');
   out = out.replace(/@@HTVMATH(\d+)@@/g, function (_, idx) { return mathTokens[Number(idx)] || ''; });
   return out;
 }
 
-function htvRenderAiMarkdown(raw) {
+const htvDownloadCache = {};
+let htvDownloadSeq = 0;
+
+function htvGuessFilenameFromLang(lang, firstLine, usedNames) {
+  const cleanLang = String(lang || '').toLowerCase().trim();
+  let name = '';
+  const fl = String(firstLine || '').trim();
+  const hintMatch = fl.match(/^(?:\/\/|#|<!--)\s*([\w.\-/]+\.(?:html|css|js|mjs|ts|json|py|md|txt|sql|yml|yaml))\s*(?:-->)?$/i);
+  if (hintMatch) {
+    name = hintMatch[1].replace(/^\/+/, '');
+  } else if (cleanLang === 'html' || cleanLang === 'htm') name = 'index.html';
+  else if (cleanLang === 'css') name = 'style.css';
+  else if (cleanLang === 'js' || cleanLang === 'javascript') name = 'app.js';
+  else if (cleanLang === 'ts' || cleanLang === 'typescript') name = 'app.ts';
+  else if (cleanLang === 'py' || cleanLang === 'python') name = 'main.py';
+  else if (cleanLang === 'json') name = 'data.json';
+  else if (cleanLang === 'md' || cleanLang === 'markdown') name = 'README.md';
+  else if (cleanLang === 'sql') name = 'schema.sql';
+  else name = 'snippet.txt';
+
+  if (usedNames && usedNames[name]) {
+    const dot = name.lastIndexOf('.');
+    const base = dot !== -1 ? name.slice(0, dot) : name;
+    const ext = dot !== -1 ? name.slice(dot) : '';
+    let idx = 2;
+    while (usedNames[base + '_' + idx + ext]) idx++;
+    name = base + '_' + idx + ext;
+  }
+  if (usedNames) usedNames[name] = true;
+  return name;
+}
+
+function htvDownloadCachedFile(cacheId) {
+  const item = htvDownloadCache[cacheId];
+  if (!item) {
+    showToast('Không tìm thấy nội dung file để tải.');
+    return;
+  }
+  try {
+    const blob = new Blob([item.content], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = item.filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
+    showToast('Đang tải file ' + item.filename);
+  } catch (_) {
+    showToast('Thiết bị chưa hỗ trợ tải trực tiếp file này.');
+  }
+}
+
+function htvExtractCodeFilesFromMessage(raw) {
+  const lines = String(raw || '').replace(/\r\n/g, '\n').split('\n');
+  const files = [];
+  const used = {};
+  let i = 0;
+  while (i < lines.length) {
+    const t = lines[i].trim();
+    if (/^```/.test(t)) {
+      const lang = t.replace(/^```/, '').trim();
+      i++;
+      const codeLines = [];
+      while (i < lines.length && !/^```/.test(lines[i].trim())) {
+        codeLines.push(lines[i]);
+        i++;
+      }
+      if (i < lines.length) i++;
+      const content = codeLines.join('\n');
+      if (content.trim()) {
+        files.push({
+          filename: htvGuessFilenameFromLang(lang, codeLines[0] || '', used),
+          content: content
+        });
+      }
+      continue;
+    }
+    i++;
+  }
+  return files;
+}
+
+function htvUtf8ToBase64(str) {
+  try {
+    return btoa(unescape(encodeURIComponent(str)));
+  } catch (_) {
+    return '';
+  }
+}
+
+async function htvPushCodeMessageToGithub(target, msgIdx) {
+  const mode = target === 'drawer' ? 'drawer' : 'main';
+  const list = mode === 'drawer' ? state.chatDrawer : state.chatMain;
+  const msg = list && list[Number(msgIdx)];
+  if (!msg || !msg.text) return;
+
+  const files = htvExtractCodeFilesFromMessage(msg.text);
+  if (!files.length) {
+    showToast('Không tìm thấy khối code nào trong tin nhắn này.');
+    return;
+  }
+
+  let token = htvGetStoredTrim(HTV_GITHUB_REPO_TOKEN_STORAGE);
+  if (!token) {
+    configureGithubRepoToken();
+    token = htvGetStoredTrim(HTV_GITHUB_REPO_TOKEN_STORAGE);
+    if (!token) return;
+  }
+
+  const defaultName = 'vibe-app-' + new Date().toISOString().slice(0, 10).replace(/-/g, '') + '-' + Math.random().toString(36).slice(2, 5);
+  const rawName = window.prompt('Đặt tên repo GitHub mới (không dấu, không khoảng trắng):', defaultName);
+  if (rawName === null) return;
+  const repoName = (rawName.trim() || defaultName).replace(/[^a-zA-Z0-9._-]/g, '-');
+
+  showToast('Đang tạo dự án ' + repoName + ' trên GitHub...');
+  const headers = {
+    'Accept': 'application/vnd.github+json',
+    'Authorization': 'Bearer ' + token,
+    'Content-Type': 'application/json'
+  };
+
+  try {
+    // 1) Lấy username GitHub
+    const userRes = await fetch('https://api.github.com/user', { method: 'GET', headers: headers });
+    const userData = await userRes.json();
+    if (!userRes.ok || !userData.login) {
+      throw new Error((userData && userData.message) || 'Token GitHub không hợp lệ.');
+    }
+    const owner = userData.login;
+
+    // 2) Tạo repo mới
+    const repoRes = await fetch('https://api.github.com/user/repos', {
+      method: 'POST',
+      headers: headers,
+      body: JSON.stringify({
+        name: repoName,
+        description: 'Created from Học Tập Việt Vibe Code',
+        private: false,
+        auto_init: true
+      })
+    });
+    const repoData = await repoRes.json();
+    if (!repoRes.ok) {
+      throw new Error((repoData && repoData.message) || 'Không tạo được repo trên GitHub.');
+    }
+    const branch = repoData.default_branch || 'main';
+
+    // 3) Đẩy từng file code lên repo
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
+      const putRes = await fetch(
+        'https://api.github.com/repos/' + encodeURIComponent(owner) + '/' + encodeURIComponent(repoName) + '/contents/' + f.filename,
+        {
+          method: 'PUT',
+          headers: headers,
+          body: JSON.stringify({
+            message: 'Add ' + f.filename + ' via Học Tập Việt',
+            content: htvUtf8ToBase64(f.content),
+            branch: branch
+          })
+        }
+      );
+      if (!putRes.ok) {
+        let pErr = null;
+        try { pErr = await putRes.json(); } catch (_) {}
+        throw new Error('Lỗi khi đẩy file ' + f.filename + ': ' + ((pErr && pErr.message) || putRes.status));
+      }
+    }
+
+    const repoUrl = repoData.html_url || ('https://github.com/' + owner + '/' + repoName);
+    const zipUrl = 'https://github.com/' + owner + '/' + repoName + '/archive/refs/heads/' + branch + '.zip';
+    list.push({
+      role: 'bot',
+      text: '🚀 Đã tạo dự án GitHub **' + repoName + '** (' + files.length + ' file: ' +
+        files.map(function (f) { return '`' + f.filename + '`'; }).join(', ') + ')!\n' +
+        '- 🔗 Xem dự án: [Mở trên GitHub](' + repoUrl + ')\n' +
+        '- ⬇️ Tải về máy: [Tải file ZIP mã nguồn](' + zipUrl + ')'
+    });
+    renderAiMessages(mode);
+    showToast('Đã tạo repo ' + repoName + ' thành công!');
+  } catch (err) {
+    list.push({
+      role: 'bot',
+      text: 'Không tạo được repo GitHub: ' + ((err && err.message) || err)
+    });
+    renderAiMessages(mode);
+  }
+}
+
+const HTV_LAST_GH_REPO_KEY = 'HTV_LAST_GH_REPO';
+const HTV_LAST_GH_PATH_KEY = 'HTV_LAST_GH_PATH';
+
+function htvBase64ToUtf8(b64) {
+  try {
+    return decodeURIComponent(escape(atob(String(b64 || '').replace(/\n/g, ''))));
+  } catch (_) {
+    return '';
+  }
+}
+
+async function htvUpdateSingleFileInRepo(cacheId, target) {
+  const item = htvDownloadCache[cacheId];
+  if (!item || !item.content) {
+    showToast('Không tìm thấy nội dung code để cập nhật.');
+    return;
+  }
+  const mode = target === 'drawer' ? 'drawer' : 'main';
+  const list = htvGetActiveChatList(mode);
+
+  let token = htvGetStoredTrim(HTV_GITHUB_REPO_TOKEN_STORAGE);
+  if (!token) {
+    showToast('Chưa cài đặt GitHub Repo Token (mở Menu Phụ Huynh mục 11).');
+    configureGithubRepoToken();
+    token = htvGetStoredTrim(HTV_GITHUB_REPO_TOKEN_STORAGE);
+    if (!token) return;
+  }
+
+  const lastRepo = htvGetStoredTrim(HTV_LAST_GH_REPO_KEY) || 'app-hoc-tap';
+  const repoInput = window.prompt('Nhập tên repo GitHub cần sửa (vd: app-hoc-tap hoặc user/repo):', lastRepo);
+  if (repoInput === null) return;
+  const repoClean = repoInput.trim().replace(/^https?:\/\/github\.com\//i, '').replace(/\.git$/i, '').replace(/^\/+|\/+$/g, '');
+  if (!repoClean) return;
+
+  const defaultPath = item.filename || htvGetStoredTrim(HTV_LAST_GH_PATH_KEY) || 'index.html';
+  const pathInput = window.prompt('Nhập đường dẫn file trong repo (vd: www/app.js hoặc index.html):', defaultPath);
+  if (pathInput === null) return;
+  const filePath = pathInput.trim().replace(/^\/+/, '');
+  if (!filePath) return;
+
+  const headers = {
+    'Accept': 'application/vnd.github+json',
+    'Authorization': 'Bearer ' + token,
+    'Content-Type': 'application/json'
+  };
+
+  try {
+    let owner = '';
+    let repoName = repoClean;
+    if (repoClean.indexOf('/') !== -1) {
+      const parts = repoClean.split('/');
+      owner = parts[0];
+      repoName = parts[1];
+    } else {
+      const userRes = await fetch('https://api.github.com/user', { method: 'GET', headers: headers });
+      const userData = await userRes.json();
+      if (!userRes.ok || !userData.login) {
+        throw new Error((userData && userData.message) || 'Token GitHub không hợp lệ.');
+      }
+      owner = userData.login;
+    }
+
+    try {
+      localStorage.setItem(HTV_LAST_GH_REPO_KEY, owner + '/' + repoName);
+      localStorage.setItem(HTV_LAST_GH_PATH_KEY, filePath);
+    } catch (_) {}
+
+    // Lấy thông tin nhánh mặc định
+    const repoRes = await fetch('https://api.github.com/repos/' + encodeURIComponent(owner) + '/' + encodeURIComponent(repoName), {
+      method: 'GET',
+      headers: headers
+    });
+    const repoData = await repoRes.json();
+    if (!repoRes.ok) {
+      throw new Error((repoData && repoData.message) || 'Không tìm thấy repo ' + owner + '/' + repoName);
+    }
+    const branch = repoData.default_branch || 'main';
+
+    // Kiểm tra file hiện có để lấy SHA & cảnh báo nếu code mới ngắn hơn nhiều
+    let existingSha = null;
+    const encodedPath = filePath.split('/').map(encodeURIComponent).join('/');
+    const getRes = await fetch(
+      'https://api.github.com/repos/' + encodeURIComponent(owner) + '/' + encodeURIComponent(repoName) +
+      '/contents/' + encodedPath + '?ref=' + encodeURIComponent(branch),
+      { method: 'GET', headers: headers }
+    );
+    if (getRes.ok) {
+      const existing = await getRes.json();
+      existingSha = existing && existing.sha ? existing.sha : null;
+      const oldText = existing && existing.content ? htvBase64ToUtf8(existing.content) : '';
+      const oldLines = oldText ? oldText.split('\n').length : 0;
+      const newLines = item.content.split('\n').length;
+      if (oldLines >= 30 && newLines < oldLines * 0.5) {
+        const ok = typeof window.confirm === 'function'
+          ? window.confirm(
+              '⚠️ Cảnh báo: File cũ trên GitHub có ' + oldLines + ' dòng, còn đoạn code mới chỉ có ' + newLines + ' dòng.\n' +
+              'Nếu đây chỉ là 1 đoạn sửa nhỏ thì ghi đè có thể làm mất code cũ!\nBạn vẫn muốn ghi đè lên ' + filePath + '?'
+            )
+          : true;
+        if (!ok) {
+          showToast('Đã hủy ghi đè file ' + filePath + '.');
+          return;
+        }
+      }
+    }
+
+    const commitMsg = window.prompt('Ghi chú commit (Enter để dùng mặc định):', (existingSha ? 'Update ' : 'Add ') + filePath + ' via Học Tập Việt');
+    if (commitMsg === null) return;
+
+    const putBody = {
+      message: commitMsg.trim() || ((existingSha ? 'Update ' : 'Add ') + filePath),
+      content: htvUtf8ToBase64(item.content),
+      branch: branch
+    };
+    if (existingSha) putBody.sha = existingSha;
+
+    const putRes = await fetch(
+      'https://api.github.com/repos/' + encodeURIComponent(owner) + '/' + encodeURIComponent(repoName) +
+      '/contents/' + encodedPath,
+      { method: 'PUT', headers: headers, body: JSON.stringify(putBody) }
+    );
+    const putData = await putRes.json();
+    if (!putRes.ok) {
+      throw new Error((putData && putData.message) || ('HTTP ' + putRes.status));
+    }
+
+    const fileUrl = (putData && putData.content && putData.content.html_url) ||
+      ('https://github.com/' + owner + '/' + repoName + '/blob/' + branch + '/' + filePath);
+    const commitUrl = (putData && putData.commit && putData.commit.html_url) ||
+      ('https://github.com/' + owner + '/' + repoName + '/commits/' + branch);
+    list.push({
+      role: 'bot',
+      text: '✏️ Đã ' + (existingSha ? 'cập nhật' : 'thêm mới') + ' file `' + filePath + '` trong repo **' + owner + '/' + repoName + '**!\n' +
+        '- 📄 File: [Xem file trên GitHub](' + fileUrl + ')\n' +
+        '- ✅ Commit: [Xem thay đổi](' + commitUrl + ')'
+    });
+    renderAiMessages(mode);
+    showToast('Đã cập nhật ' + filePath + ' lên GitHub!');
+  } catch (err) {
+    list.push({
+      role: 'bot',
+      text: 'Không cập nhật được file trên GitHub: ' + ((err && err.message) || err)
+    });
+    renderAiMessages(mode);
+  }
+}
+
+let htvOneShotSystemOverride = null;
+let htvOneShotDomain = null;
+
+function htvGetSmartProviderOrder(aiMode, subjectKey, domainOverride) {
+  // 1) Tạo Slide HTML hoàn chỉnh (cần ngữ cảnh dài, bố cục HTML/CSS đẹp)
+  if (domainOverride === 'slide') {
+    return ['gemini', 'mistral', 'github', 'openrouter', 'cerebras', 'groq', 'cloudflare'];
+  }
+  // 2) Chế độ Lập trình / Vibe Code (mạnh code nhất: Codestral, GPT-4.1 mini)
+  if (aiMode === 'code') {
+    return ['mistral', 'github', 'groq', 'cerebras', 'gemini', 'openrouter', 'cloudflare'];
+  }
+  const sub = String(subjectKey || '').toLowerCase();
+  // 3) Toán & Khoa học (mạnh suy luận logic & LaTeX)
+  if (sub === 'toan' || sub === 'khtn' || sub === 'tnxh') {
+    return ['gemini', 'groq', 'cerebras', 'openrouter', 'github', 'mistral', 'cloudflare'];
+  }
+  // 4) Tiếng Anh (phản xạ giao tiếp cực nhanh, sửa ngữ pháp tự nhiên)
+  if (sub === 'tienganh') {
+    return ['groq', 'gemini', 'cerebras', 'mistral', 'openrouter', 'github', 'cloudflare'];
+  }
+  // 5) Tin học & Công nghệ
+  if (sub === 'tinhoc' || sub === 'congnghe') {
+    return ['mistral', 'github', 'groq', 'cerebras', 'gemini', 'openrouter', 'cloudflare'];
+  }
+  // 6) Tiếng Việt, Ngữ văn, LS&ĐL, GDCD, Đạo đức (mạnh diễn đạt tiếng Việt tự nhiên & tâm lý)
+  return ['gemini', 'openrouter', 'groq', 'cerebras', 'mistral', 'github', 'cloudflare'];
+}
+
+function htvOpenHtmlPreview(cacheId) {
+  const item = htvDownloadCache[cacheId];
+  if (!item || !item.content) {
+    showToast('Không tìm thấy nội dung slide để trình chiếu.');
+    return;
+  }
+  const existing = document.getElementById('htv-slide-preview-modal');
+  if (existing && existing.parentElement) existing.parentElement.removeChild(existing);
+
+  const modal = document.createElement('div');
+  modal.id = 'htv-slide-preview-modal';
+  modal.style.cssText = 'position:fixed;inset:0;z-index:9999;background:#0f172a;display:flex;flex-direction:column;';
+
+  const bar = document.createElement('div');
+  bar.style.cssText = 'display:flex;align-items:center;justify-content:space-between;padding:10px 14px;background:#1e293b;color:#fff;font-size:13px;font-weight:700;';
+  const title = document.createElement('span');
+  title.textContent = '📊 Trình chiếu: ' + (item.filename || 'slide.html');
+  const actions = document.createElement('div');
+  actions.style.cssText = 'display:flex;gap:8px;';
+
+  const dlBtn = document.createElement('button');
+  dlBtn.type = 'button';
+  dlBtn.textContent = '⬇️ Tải về';
+  dlBtn.style.cssText = 'padding:5px 10px;border-radius:8px;background:#10b981;color:#fff;font-size:12px;font-weight:700;border:none;';
+  dlBtn.onclick = function () { htvDownloadCachedFile(cacheId); };
+
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.textContent = '✕ Đóng';
+  closeBtn.style.cssText = 'padding:5px 10px;border-radius:8px;background:#ef4444;color:#fff;font-size:12px;font-weight:700;border:none;';
+  closeBtn.onclick = function () {
+    if (modal.parentElement) modal.parentElement.removeChild(modal);
+  };
+
+  actions.appendChild(dlBtn);
+  actions.appendChild(closeBtn);
+  bar.appendChild(title);
+  bar.appendChild(actions);
+
+  const iframe = document.createElement('iframe');
+  iframe.style.cssText = 'flex:1;width:100%;border:none;background:#fff;';
+  iframe.setAttribute('sandbox', 'allow-scripts allow-same-origin');
+  iframe.srcdoc = item.content;
+
+  modal.appendChild(bar);
+  modal.appendChild(iframe);
+  document.body.appendChild(modal);
+}
+
+function htvRequestAiSlideDeck(target) {
+  const mode = target === 'drawer' ? 'drawer' : 'main';
+  const aiProfile = htvGetActiveAiProfile();
+  const sub = htvEnsureValidAiSubject();
+  const defaultTopic = sub.label + ' - Lớp ' + aiProfile.grade;
+  const topic = window.prompt(
+    '📊 Con muốn làm bản Slide thuyết trình về chủ đề nào? (môn ' + sub.label + '):',
+    defaultTopic
+  );
+  if (topic === null) return;
+  const cleanTopic = topic.trim() || defaultTopic;
+
+  htvOneShotSystemOverride =
+    'Bạn là chuyên gia thiết kế bài thuyết trình giáo dục cho học sinh Việt Nam. ' +
+    'Hãy tạo MỘT FILE HTML HOÀN CHỈNH (tự chứa CSS + JS trong cùng 1 file) là bản SLIDE TRÌNH CHIẾU đẹp mắt, màu sắc tươi sáng, chữ to dễ đọc trên điện thoại cho học sinh tên ' +
+    aiProfile.name + ' (Lớp ' + aiProfile.grade + '), môn ' + sub.label + '. ' +
+    'Yêu cầu bắt buộc: ' +
+    '(1) Gồm đúng 5 đến 6 slide: Bìa (tên chủ đề + tên học sinh), Kiến thức chính, Ví dụ minh họa dễ hiểu, 1 câu hỏi đố vui tương tác, Tóm tắt & Lời cảm ơn. ' +
+    '(2) Có nút "Trước" / "Tiếp" to rõ và số trang (vd: 1 / 6), hỗ trợ phím mũi tên trái/phải. ' +
+    '(3) Đặt TOÀN BỘ mã nguồn HTML trong DUY NHẤT 1 khối ```html ... ``` bắt đầu bằng <!-- slide.html --> để bé bấm trình chiếu ngay.';
+
+  htvOneShotDomain = 'slide';
+  sendMessageToGemini('Tạo bản slide trình chiếu hoàn chỉnh về chủ đề: ' + cleanTopic, mode);
+}
+
+function htvRenderAiMarkdown(raw, target) {
   const lines = String(raw || '').replace(/\r\n/g, '\n').split('\n');
   const html = [];
   let i = 0;
@@ -1453,11 +2372,23 @@ function htvRenderAiMarkdown(raw) {
         i++;
       }
       if (i < lines.length) i++;
-      const langBadge = lang ? '<div class="text-[10px] uppercase tracking-wider text-slate-400 mb-1">' + htvEscapeHtml(lang) + '</div>' : '';
+      const codeText = codeLines.join('\n');
+      const dlId = 'dl_' + (++htvDownloadSeq);
+      const fname = htvGuessFilenameFromLang(lang, codeLines[0] || '', null);
+      htvDownloadCache[dlId] = { filename: fname, content: codeText };
       html.push(
-        '<div class="my-2 rounded-xl bg-slate-900 text-slate-100 p-3 overflow-x-auto text-xs font-mono leading-relaxed">' +
-          langBadge +
-          '<pre class="m-0"><code>' + htvEscapeHtml(codeLines.join('\n')) + '</code></pre>' +
+        '<div class="my-2 rounded-xl bg-slate-900 text-slate-100 p-3 text-xs font-mono leading-relaxed">' +
+          '<div class="flex items-center justify-between gap-2 mb-2 pb-1.5 border-b border-slate-700">' +
+            '<span class="text-[10px] uppercase tracking-wider text-slate-300">' + htvEscapeHtml(fname) + '</span>' +
+            '<div class="flex items-center gap-1 shrink-0">' +
+              (/\.html?$/i.test(fname)
+                ? '<button type="button" onclick="htvOpenHtmlPreview(\'' + dlId + '\')" class="px-2 py-0.5 rounded-md bg-amber-400 text-slate-900 text-[10px] font-sans font-bold">▶️ Trình chiếu</button>'
+                : '') +
+              '<button type="button" onclick="htvUpdateSingleFileInRepo(\'' + dlId + '\',\'' + (target === 'drawer' ? 'drawer' : 'main') + '\')" class="px-2 py-0.5 rounded-md bg-indigo-600 text-white text-[10px] font-sans font-bold">✏️ Sửa repo</button>' +
+              '<button type="button" onclick="htvDownloadCachedFile(\'' + dlId + '\')" class="px-2 py-0.5 rounded-md bg-emerald-600 text-white text-[10px] font-sans font-bold">⬇️ Tải file</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="overflow-x-auto"><pre class="m-0"><code>' + htvEscapeHtml(codeText) + '</code></pre></div>' +
         '</div>'
       );
       continue;
@@ -1548,10 +2479,9 @@ function renderAiMessages(target) {
   const id = target === 'drawer' ? 'ai-messages-drawer' : 'ai-messages-main';
   const host = document.getElementById(id);
   if (!host) return;
-  const list = target === 'drawer' ? state.chatDrawer : state.chatMain;
-  const hasGemini = Boolean(getGeminiApiKey());
-  const hasGroq = Boolean(getGroqApiKey());
-  const hasAny = hasGemini || hasGroq;
+  const list = htvGetActiveChatList(target);
+  const providerCount = htvCountConfiguredAiProviders();
+  const hasAny = providerCount > 0;
 
   const aiProfileHeader = htvGetActiveAiProfile();
   let statusText = '🔑 Chưa có API Key';
@@ -1592,23 +2522,56 @@ function renderAiMessages(target) {
       '</div>' +
     '</div>';
 
+  const aiProfileCard = htvGetActiveAiProfile();
+  const activeSubject = htvEnsureValidAiSubject();
+  const subjectTabsHtml = htvAiMode === 'tutor'
+    ? (
+        '<div class="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">' +
+          '<button type="button" onclick="htvRequestAiSlideDeck(\'' + (target === 'drawer' ? 'drawer' : 'main') + '\')" class="shrink-0 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-400 border border-amber-500 text-slate-900 shadow-sm">📊 Tạo Slide</button>' +
+          htvGetAiSubjectsForCurrentGrade().map(function (s) {
+            const active = s.key === activeSubject.key;
+            return '<button type="button" onclick="htvSelectAiSubject(\'' + htvEscapeAttr(s.key) + '\')" class="shrink-0 px-2.5 py-1 rounded-full text-[11px] font-bold border ' +
+              (active ? 'bg-indigo-600 border-indigo-600 text-white shadow-sm' : 'bg-white border-slate-200 text-slate-600') + '">' +
+              htvEscapeHtml(s.label) +
+            '</button>';
+          }).join('') +
+        '</div>'
+      )
+    : '';
+  const codeIntroCard = htvAiMode === 'code'
+    ? (
+        '<div class="bg-gradient-to-br from-slate-900 to-indigo-950 text-slate-100 rounded-2xl border border-indigo-500/40 p-4 text-xs shadow-sm space-y-2.5">' +
+          '<div class="font-extrabold text-sm text-amber-300">💻 Chào ' + htvEscapeHtml(aiProfileCard.name) + ' đến với Góc Sáng Tạo Code!</div>' +
+          '<div><strong class="text-emerald-300">🚀 Con có thể làm gì?</strong> Nói hoặc gõ ý tưởng bằng tiếng Việt để AI viết code, nhờ giải thích dễ hiểu từng dòng, sửa lỗi, bấm <b>⬇️ Tải file</b> hoặc đưa lên GitHub.</div>' +
+          '<div><strong class="text-sky-300">🎨 Tạo ra sản phẩm gì?</strong> Trò chơi đoán số, thẻ học từ vựng tiếng Anh (flashcard), đồng hồ học bài, máy tính mini, thiệp chúc mừng động...</div>' +
+          '<div><strong class="text-pink-300">🌟 Lợi ích cho con:</strong> Rèn tư duy logic, tự tin biến ý tưởng thành sản phẩm thật, làm quen công nghệ sớm và học được cách thử – sửa lỗi.</div>' +
+          '<div class="flex flex-wrap gap-1.5 pt-1">' +
+            '<button type="button" onclick="sendQuickPrompt(\'Tạo 1 file HTML trò chơi đoán số từ 1 đến 20 thật vui cho học sinh lớp ' + aiProfileCard.grade + '\',' + (target === 'drawer' ? 'true' : 'false') + ')" class="px-2.5 py-1 rounded-lg bg-white/10 border border-white/20 text-[11px] font-bold text-white">🎮 Game đoán số</button>' +
+            '<button type="button" onclick="sendQuickPrompt(\'Tạo 1 file HTML flashcard lật thẻ học 10 từ vựng tiếng Anh lớp ' + aiProfileCard.grade + '\',' + (target === 'drawer' ? 'true' : 'false') + ')" class="px-2.5 py-1 rounded-lg bg-white/10 border border-white/20 text-[11px] font-bold text-white">🃏 Flashcard Anh</button>' +
+            '<button type="button" onclick="sendQuickPrompt(\'Tạo 1 file HTML đồng hồ đếm ngược học bài 25 phút dễ thương\',' + (target === 'drawer' ? 'true' : 'false') + ')" class="px-2.5 py-1 rounded-lg bg-white/10 border border-white/20 text-[11px] font-bold text-white">⏰ Đồng hồ học bài</button>' +
+          '</div>' +
+        '</div>'
+      )
+    : '';
+
   if (!list.length) {
-    const aiProfile = htvGetActiveAiProfile();
+    const aiProfile = aiProfileCard;
     const greeting = 'Chào ' + htvEscapeHtml(aiProfile.name) + ' (Lớp ' + aiProfile.grade + ')!';
     host.innerHTML =
       keyBanner +
-      '<div class="bg-white border border-slate-200 rounded-2xl p-4 text-sm text-slate-700 shadow-sm">' +
-        (htvAiMode === 'parent'
-          ? '<strong>Chế độ Phụ Huynh:</strong> Nhập nhiệm vụ hôm nay cho <strong>' + htvEscapeHtml(aiProfile.name) + ' (Lớp ' + aiProfile.grade + ')</strong> vào ô chat bên dưới nhé! (Gõ <code>xóa</code> nếu muốn xoá nhiệm vụ hôm nay.)'
-          : (htvAiMode === 'code'
-            ? '<strong>Chế độ Lập trình (Vibe Code)</strong> đã bật! Bạn muốn viết hoặc sửa đoạn code HTML/JS/Python nào?'
-            : '<strong>' + greeting + '</strong> Hôm nay bạn muốn học môn gì? Mình sẽ gợi ý từng bước để bạn tự giải nhé!')) +
-      '</div>';
+      subjectTabsHtml +
+      (htvAiMode === 'code'
+        ? codeIntroCard
+        : '<div class="bg-white border border-slate-200 rounded-2xl p-4 text-sm text-slate-700 shadow-sm">' +
+            (htvAiMode === 'parent'
+              ? '<strong>Chế độ Phụ Huynh:</strong> Nhập nhiệm vụ hôm nay cho <strong>' + htvEscapeHtml(aiProfile.name) + ' (Lớp ' + aiProfile.grade + ')</strong> vào ô chat bên dưới nhé! (Gõ <code>xóa</code> nếu muốn xoá nhiệm vụ hôm nay.)'
+              : '<strong>' + greeting + '</strong> Đây là phòng học riêng môn <strong>' + htvEscapeHtml(activeSubject.label) + '</strong>. Con hỏi bài nào, mình sẽ gợi ý từng bước để con tự giải nhé!') +
+          '</div>');
     htvInjectMicButtons();
     return;
   }
 
-  host.innerHTML = keyBanner + list.map(function (m, idx) {
+  host.innerHTML = keyBanner + subjectTabsHtml + codeIntroCard + list.map(function (m, idx) {
     if (m.role === 'user') {
       return (
         '<div class="flex justify-end">' +
@@ -1621,9 +2584,12 @@ function renderAiMessages(target) {
     return (
       '<div class="flex justify-start">' +
         '<div class="max-w-[92%] px-3.5 py-2.5 rounded-2xl rounded-tl-sm bg-white border border-slate-200 text-slate-800 text-sm shadow-sm leading-relaxed">' +
-          htvRenderAiMarkdown(m.text) +
+          htvRenderAiMarkdown(m.text, target) +
           (m.text && m.text !== 'Đang suy nghĩ...' && m.text.indexOf('Đang thử ') !== 0
-            ? '<div class="mt-1.5 flex items-center justify-end gap-2">' +
+            ? '<div class="mt-1.5 flex flex-wrap items-center justify-end gap-1.5">' +
+                (m.text.indexOf('```') !== -1
+                  ? '<button type="button" onclick="htvPushCodeMessageToGithub(\'' + target + '\',' + idx + ')" class="text-[11px] font-semibold text-emerald-700 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200">🚀 Tạo repo GitHub</button>'
+                  : '') +
                 '<button type="button" onclick="htvSpeakMessageByIndex(\'' + target + '\',' + idx + ')" class="text-[11px] font-semibold text-indigo-600 px-2 py-0.5 rounded-md bg-indigo-50">🔊 Nghe lại</button>' +
               '</div>'
             : '') +
@@ -1651,18 +2617,14 @@ function closeAiDrawer() {
 }
 
 function clearChatHistory(target) {
-  if (target === 'drawer') {
-    state.chatDrawer = [];
-    state.aiPrevId.drawer = null;
-    htvAiBusy.drawer = false;
-    renderAiMessages('drawer');
-  } else {
-    state.chatMain = [];
-    state.aiPrevId.main = null;
-    htvAiBusy.main = false;
-    renderAiMessages('main');
-  }
-  showToast('Đã xoá lịch sử chat với Gia sư AI.');
+  const mode = target === 'drawer' ? 'drawer' : 'main';
+  const key = htvGetAiChannelKey(mode);
+  window.state.aiChatBuckets[key] = [];
+  window.state.aiPrevBuckets[key] = null;
+  htvPendingMissionAsk[mode] = false;
+  htvAiBusy[mode] = false;
+  renderAiMessages(mode);
+  showToast('Đã xoá lịch sử của cửa sổ chat hiện tại.');
 }
 
 function htvShouldRetryAiError(err) {
@@ -1755,11 +2717,46 @@ async function htvCallGroqWithFallback(list, botIdx, mode, systemInstruction, ap
   return { ok: false, error: lastErr };
 }
 
+async function htvCallOpenAiCompatible(providerName, endpoint, models, list, botIdx, mode, systemInstruction, apiKey, extraHeaders) {
+  let lastErr = null;
+  const messages = htvBuildGroqMessages(list, systemInstruction);
+  for (let i = 0; i < models.length; i++) {
+    const model = models[i];
+    try {
+      if (i > 0) {
+        list[botIdx] = { role: 'bot', text: 'Đang thử ' + providerName + ' (' + model + ')...' };
+        renderAiMessages(mode);
+      }
+      const body = { model: model, messages: messages, temperature: htvAiMode === 'code' ? 0.2 : 0.4 };
+      if (model.indexOf('qwen/') === 0) {
+        body.reasoning_effort = 'none';
+      }
+      const headers = Object.assign({
+        'Content-Type': 'application/json',
+        'Authorization': 'Bearer ' + apiKey
+      }, extraHeaders || {});
+      const data = await htvFetchJsonWithTimeout(
+        endpoint,
+        { method: 'POST', headers: headers, body: JSON.stringify(body) },
+        providerName + ':' + model
+      );
+      const reply = (data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '';
+      if (String(reply).trim()) return { ok: true, text: String(reply).trim() };
+      return { ok: true, text: 'Mình chưa nhận được câu trả lời rõ ràng, bạn thử hỏi lại nhé!' };
+    } catch (err) {
+      lastErr = err;
+      if (!htvShouldRetryAiError(err)) break;
+    }
+  }
+  return { ok: false, error: lastErr };
+}
+
 async function htvCallGeminiWithFallback(list, botIdx, mode, clean, systemInstruction, apiKey) {
   let lastErr = null;
   const payload = { input: clean, system_instruction: systemInstruction };
-  if (state.aiPrevId[mode]) {
-    payload.previous_interaction_id = state.aiPrevId[mode];
+  const prevId = htvGetActivePrevId(mode);
+  if (prevId) {
+    payload.previous_interaction_id = prevId;
   }
   for (let i = 0; i < HTV_GEMINI_MODELS.length; i++) {
     const model = HTV_GEMINI_MODELS[i];
@@ -1780,7 +2777,7 @@ async function htvCallGeminiWithFallback(list, botIdx, mode, clean, systemInstru
         },
         model
       );
-      state.aiPrevId[mode] = (data && data.id) || state.aiPrevId[mode];
+      htvSetActivePrevId(mode, (data && data.id) || htvGetActivePrevId(mode));
       const reply = (data && data.output_text) ||
         (data && Array.isArray(data.outputs)
           ? data.outputs.map(function (x) { return x && x.text ? x.text : ''; }).join('\n').trim()
@@ -1800,24 +2797,29 @@ async function sendMessageToGemini(text, target) {
   const clean = String(text || '').trim();
   if (!clean) return;
 
-  const list = mode === 'drawer' ? state.chatDrawer : state.chatMain;
+  const list = htvGetActiveChatList(mode);
   const aiProfileNow = htvGetActiveAiProfile();
 
   // Chế độ Phụ Huynh: lưu trực tiếp nhiệm vụ cho bé đang chọn (không cần gọi API)
   if (htvAiMode === 'parent') {
     list.push({ role: 'user', text: clean });
+    const scopeKey = htvGetMissionScopeKey();
     if (clean.toLowerCase() === 'xóa' || clean.toLowerCase() === 'xoa') {
       htvClearTodayParentMissions();
+      const pushed = await htvPushParentMissionsToCloud(scopeKey, []);
       list.push({
         role: 'bot',
-        text: 'Đã xoá toàn bộ nhiệm vụ hôm nay của **' + aiProfileNow.name + ' (Lớp ' + aiProfileNow.grade + ')**.'
+        text: 'Đã xoá nhiệm vụ hôm nay của **' + aiProfileNow.name + ' (Lớp ' + aiProfileNow.grade + ')**' +
+          (pushed ? ' (đã đồng bộ lên máy bé).' : ' (đã lưu trên máy này).')
       });
     } else {
       htvSaveTodayParentMission(clean);
       const missions = htvGetTodayParentMissions();
+      const pushed = await htvPushParentMissionsToCloud(scopeKey, missions);
       list.push({
         role: 'bot',
-        text: 'Đã lưu nhiệm vụ hôm nay cho **' + aiProfileNow.name + ' (Lớp ' + aiProfileNow.grade + ')**!\n' +
+        text: 'Đã lưu nhiệm vụ hôm nay cho **' + aiProfileNow.name + ' (Lớp ' + aiProfileNow.grade + ')**' +
+          (pushed ? ' (☁️ đã đồng bộ sang máy bé!)' : ' (lưu trên máy này)') + '!\n' +
           missions.map(function (m, idx) { return (idx + 1) + '. ' + m; }).join('\n') +
           '\nKhi bé kết thúc trò chuyện và nói **có**, AI sẽ nhắc đúng danh sách này cho bé.'
       });
@@ -1828,6 +2830,7 @@ async function sendMessageToGemini(text, target) {
 
   // Khi bé trả lời "có" sau câu hỏi nhắc nhiệm vụ hôm nay
   if (htvAiMode === 'tutor' && htvPendingMissionAsk[mode] && htvIsAffirmativeReply(clean)) {
+    await htvPullParentMissionsFromCloud();
     const missions = htvGetTodayParentMissions();
     htvPendingMissionAsk[mode] = false;
     list.push({ role: 'user', text: clean });
@@ -1847,16 +2850,62 @@ async function sendMessageToGemini(text, target) {
     return;
   }
 
-  let groqKey = getGroqApiKey();
-  let geminiKey = getGeminiApiKey();
-  if (!groqKey && !geminiKey) {
-    showToast('Vui lòng nhập Groq hoặc Gemini API Key trước nhé!');
-    configureGroqKey();
-    groqKey = getGroqApiKey();
-    if (!groqKey) {
-      geminiKey = getGeminiApiKey();
-      if (!geminiKey) return;
+  function buildProviderList() {
+    const groqKey = getGroqApiKey();
+    const geminiKey = getGeminiApiKey();
+    const openRouterKey = htvGetStoredTrim(HTV_OPENROUTER_KEY_STORAGE);
+    const cerebrasKey = htvGetStoredTrim(HTV_CEREBRAS_KEY_STORAGE);
+    const mistralKey = htvGetStoredTrim(HTV_MISTRAL_KEY_STORAGE);
+    const githubKey = htvGetStoredTrim(HTV_GITHUB_KEY_STORAGE);
+    const cfAcc = htvGetStoredTrim(HTV_CF_ACCOUNT_STORAGE);
+    const cfTok = htvGetStoredTrim(HTV_CF_TOKEN_STORAGE);
+
+    const map = {};
+    if (groqKey) {
+      map.groq = { name: 'Groq', run: function () { return htvCallOpenAiCompatible('Groq', HTV_GROQ_ENDPOINT, HTV_GROQ_MODELS, list, botIdx, mode, systemInstruction, groqKey); } };
     }
+    if (cerebrasKey) {
+      map.cerebras = { name: 'Cerebras', run: function () { return htvCallOpenAiCompatible('Cerebras', HTV_CEREBRAS_ENDPOINT, HTV_CEREBRAS_MODELS, list, botIdx, mode, systemInstruction, cerebrasKey); } };
+    }
+    if (geminiKey) {
+      map.gemini = { name: 'Gemini', run: function () { return htvCallGeminiWithFallback(list, botIdx, mode, clean, systemInstruction, geminiKey); } };
+    }
+    if (openRouterKey) {
+      map.openrouter = {
+        name: 'OpenRouter',
+        run: function () {
+          return htvCallOpenAiCompatible('OpenRouter', HTV_OPENROUTER_ENDPOINT, HTV_OPENROUTER_MODELS, list, botIdx, mode, systemInstruction, openRouterKey, {
+            'HTTP-Referer': 'https://github.com/vannguyenhaibk-lab/app-hoc-tap',
+            'X-Title': 'Hoc Tap Viet'
+          });
+        }
+      };
+    }
+    if (mistralKey) {
+      const mModels = htvAiMode === 'code' ? HTV_MISTRAL_MODELS_CODE : HTV_MISTRAL_MODELS_TUTOR;
+      map.mistral = { name: 'Mistral', run: function () { return htvCallOpenAiCompatible('Mistral', HTV_MISTRAL_ENDPOINT, mModels, list, botIdx, mode, systemInstruction, mistralKey); } };
+    }
+    if (githubKey) {
+      map.github = { name: 'GitHub Models', run: function () { return htvCallOpenAiCompatible('GitHub Models', HTV_GITHUB_ENDPOINT, HTV_GITHUB_MODELS, list, botIdx, mode, systemInstruction, githubKey); } };
+    }
+    if (cfAcc && cfTok) {
+      const cfUrl = 'https://api.cloudflare.com/client/v4/accounts/' + encodeURIComponent(cfAcc) + '/ai/v1/chat/completions';
+      map.cloudflare = { name: 'Cloudflare AI', run: function () { return htvCallOpenAiCompatible('Cloudflare AI', cfUrl, HTV_CLOUDFLARE_MODELS, list, botIdx, mode, systemInstruction, cfTok); } };
+    }
+
+    const activeSubKey = htvEnsureValidAiSubject().key;
+    const order = htvGetSmartProviderOrder(htvAiMode, activeSubKey, typeof activeDomain !== 'undefined' ? activeDomain : null);
+    return order.map(function (id) { return map[id]; }).filter(Boolean);
+  }
+
+  const activeDomain = htvOneShotDomain;
+  htvOneShotDomain = null;
+  let providers = buildProviderList();
+  if (!providers.length) {
+    showToast('Vui lòng nhập ít nhất 1 API Key trước nhé!');
+    configureGroqKey();
+    providers = buildProviderList();
+    if (!providers.length) return;
   }
 
   list.push({ role: 'user', text: clean });
@@ -1864,35 +2913,25 @@ async function sendMessageToGemini(text, target) {
   htvAiBusy[mode] = true;
   renderAiMessages(mode);
 
-  const systemInstruction = buildSocraticSystemInstruction();
+  const systemInstruction = htvOneShotSystemOverride || buildSocraticSystemInstruction();
+  htvOneShotSystemOverride = null;
   let lastErr = null;
   let replied = false;
 
   try {
-    // 1) Ưu tiên Groq (phản hồi siêu nhanh)
-    if (groqKey) {
-      const gRes = await htvCallGroqWithFallback(list, botIdx, mode, systemInstruction, groqKey);
-      if (gRes.ok) {
-        list[botIdx] = { role: 'bot', text: gRes.text };
-        replied = true;
-      } else {
-        lastErr = gRes.error;
-      }
-    }
-
-    // 2) Dự phòng sang Gemini nếu chưa có Groq hoặc Groq bận/lỗi
-    if (!replied && geminiKey) {
-      if (groqKey) {
-        list[botIdx] = { role: 'bot', text: 'Groq đang bận, đang chuyển sang Gemini...' };
+    for (let p = 0; p < providers.length; p++) {
+      const prov = providers[p];
+      if (p > 0) {
+        list[botIdx] = { role: 'bot', text: 'Đang chuyển sang ' + prov.name + '...' };
         renderAiMessages(mode);
       }
-      const mRes = await htvCallGeminiWithFallback(list, botIdx, mode, clean, systemInstruction, geminiKey);
-      if (mRes.ok) {
-        list[botIdx] = { role: 'bot', text: mRes.text };
+      const pRes = await prov.run();
+      if (pRes && pRes.ok) {
+        list[botIdx] = { role: 'bot', text: pRes.text };
         replied = true;
-      } else {
-        lastErr = mRes.error;
+        break;
       }
+      lastErr = pRes && pRes.error;
     }
 
     if (!replied) {
@@ -1907,6 +2946,7 @@ async function sendMessageToGemini(text, target) {
     }
   } finally {
     if (replied && htvAiMode === 'tutor' && list[botIdx] && list[botIdx].text) {
+      await htvPullParentMissionsFromCloud();
       const todayMissions = htvGetTodayParentMissions();
       if (todayMissions.length) {
         list[botIdx].text = list[botIdx].text + '\n\n📌 *À, bố mẹ có giao nhiệm vụ hôm nay cho con đấy. Con có muốn biết nhiệm vụ hôm nay không?*';
