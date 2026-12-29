@@ -2827,6 +2827,7 @@ function clearChatHistory(target) {
 
 /* === GỌI AI: FALLBACK NHIỀU NHÀ CUNG CẤP === */
 function htvShouldRetryAiError(err) {
+  if (err && err.networkError) return true;
   const st = err && err.status;
   const msg = String((err && err.message) || '').toLowerCase();
   return (
@@ -2859,6 +2860,13 @@ async function htvFetchJsonWithTimeout(url, options, label) {
       const timeoutErr = new Error('Hết thời gian chờ (' + (HTV_AI_TIMEOUT_MS / 1000) + 's) ở ' + label);
       timeoutErr.status = 408;
       throw timeoutErr;
+    }
+    if (err instanceof TypeError) {
+      // Trình duyệt không đọc được phản hồi (mất mạng, sai địa chỉ, hoặc lỗi CORS khi API trả lỗi)
+      const netErr = new Error('không đọc được phản hồi (kiểm tra mạng, token/Account ID, hoặc máy chủ đang lỗi)');
+      netErr.status = 0;
+      netErr.networkError = true;
+      throw netErr;
     }
     throw err;
   } finally {
