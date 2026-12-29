@@ -160,7 +160,6 @@ function selectKidProfile(kidId) {
   renderKidsSelector('task-kid-selector');
   renderTasksView();
   renderTimetableView();
-  if (state.tab === 'ai') renderAiMessages('main');
 }
 
 function openAddKidModal() {
@@ -555,7 +554,7 @@ function setTaskStatusFilter(filter) {
 /* === ĐIỀU HƯỚNG TAB === */
 function switchTab(tab) {
   state.tab = tab;
-  ['learn', 'advanced', 'tasks', 'timetable', 'ai'].forEach(function (t) {
+  ['learn', 'advanced', 'tasks', 'timetable'].forEach(function (t) {
     const sec = document.getElementById('view-' + t);
     if (sec) sec.classList.toggle('hidden', t !== tab);
     const nav = document.getElementById('nav-' + t);
@@ -575,7 +574,6 @@ function switchTab(tab) {
   if (tab === 'timetable') renderTimetableView();
   if (tab === 'learn') renderLearnView();
   if (tab === 'advanced') renderAdvancedView();
-  if (tab === 'ai') renderAiMessages('main');
   htvBindHeaderParentTap();
   htvPullParentMissionsFromCloud();
   if (window.lucide && typeof window.lucide.createIcons === 'function') window.lucide.createIcons();
