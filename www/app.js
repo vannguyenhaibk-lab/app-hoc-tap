@@ -1121,6 +1121,9 @@ async function htvVerifyApiKeyLive(storageKey, clean) {
   } else if (storageKey === HTV_GITHUB_KEY_STORAGE || storageKey === HTV_GITHUB_REPO_TOKEN_STORAGE) {
     url = 'https://api.github.com/user';
     headers = { 'Authorization': 'Bearer ' + clean, 'Accept': 'application/vnd.github+json' };
+  } else if (storageKey === HTV_CF_TOKEN_STORAGE) {
+    url = 'https://api.cloudflare.com/client/v4/user/tokens/verify';
+    headers = { 'Authorization': 'Bearer ' + clean };
   } else {
     return { status: 'ok', message: '' };
   }
@@ -1149,78 +1152,15 @@ async function htvVerifyApiKeyLive(storageKey, clean) {
   }
 }
 
-// Luôn trả về Promise<boolean> để nơi gọi có thể await đúng
-async function htvConfigureSimpleKey(storageKey, label, hintUrl) {
-  const current = htvGetStoredTrim(storageKey);
-  const input = window.prompt(
-    'Nhập ' + label + ' (lấy tại ' + hintUrl + ', chỉ lưu trên máy này).\nApp sẽ kiểm tra key trước khi lưu. Để trống nếu muốn xoá khoá:',
-    current
-  );
-  if (input === null) return false;
-
-  const check = htvValidateApiKeyFormat(storageKey, input);
-  if (!check.ok) {
-    window.alert('❌ Không lưu ' + label + ':\n' + check.message);
-    return false;
-  }
-  if (check.empty) {
-    try { localStorage.removeItem(storageKey); } catch (_) {}
-    showToast('Đã xoá ' + label + '.');
-    renderAiMessages('main');
-    renderAiMessages('drawer');
-    return false;
-  }
-
-  showToast('Đang kiểm tra ' + label + '...');
-  const live = await htvVerifyApiKeyLive(storageKey, check.clean);
-  if (live.status === 'invalid') {
-    window.alert('❌ ' + label + ' không hợp lệ hoặc đã bị thu hồi!\nChi tiết: ' + live.message + '\n\nApp KHÔNG lưu key này.');
-    return false;
-  }
-  if (live.status === 'network') {
-    const forceSave = window.confirm(
-      '⚠️ Chưa kiểm tra trực tuyến được ' + label + ' (' + live.message + ').\n' +
-      'Định dạng key thì đúng. Bạn vẫn muốn tạm lưu không?'
-    );
-    if (!forceSave) return false;
-  }
-
-  try { localStorage.setItem(storageKey, check.clean); } catch (_) {}
-  showToast(live.status === 'ok' ? ('✅ Key hợp lệ! Đã lưu ' + label + '.') : ('Đã lưu ' + label + ' (chưa test mạng).'));
-  renderAiMessages('main');
-  renderAiMessages('drawer');
-  return true;
-}
-
-function configureGeminiKey() { return htvConfigureSimpleKey(HTV_GEMINI_KEY_STORAGE, 'Gemini API Key', 'aistudio.google.com'); }
-function configureGroqKey() { return htvConfigureSimpleKey(HTV_GROQ_KEY_STORAGE, 'Groq API Key', 'console.groq.com/keys'); }
-function configureOpenRouterKey() { return htvConfigureSimpleKey(HTV_OPENROUTER_KEY_STORAGE, 'OpenRouter API Key', 'openrouter.ai/keys'); }
-function configureMistralKey() { return htvConfigureSimpleKey(HTV_MISTRAL_KEY_STORAGE, 'Mistral API Key', 'console.mistral.ai'); }
-function configureGithubModelsKey() { return htvConfigureSimpleKey(HTV_GITHUB_KEY_STORAGE, 'GitHub Models Token (models:read)', 'github.com/settings/tokens'); }
-function configureGithubRepoToken() { return htvConfigureSimpleKey(HTV_GITHUB_REPO_TOKEN_STORAGE, 'GitHub Repo Token (quyền tạo repo & ghi file)', 'github.com/settings/tokens'); }
-
-function configureCloudflareAi() {
-  const curAcc = htvGetStoredTrim(HTV_CF_ACCOUNT_STORAGE);
-  const curTok = htvGetStoredTrim(HTV_CF_TOKEN_STORAGE);
-  const acc = window.prompt('Nhập Cloudflare Account ID (để trống nếu muốn tắt):', curAcc);
-  if (acc === null) return;
-  const tok = window.prompt('Nhập Cloudflare API Token (Workers AI Read/Run):', curTok);
-  if (tok === null) return;
-  const cleanAcc = htvNormalizeKey(acc);
-  const cleanTok = htvNormalizeKey(tok);
-  try {
-    if (cleanAcc && cleanTok) {
-      localStorage.setItem(HTV_CF_ACCOUNT_STORAGE, cleanAcc);
-      localStorage.setItem(HTV_CF_TOKEN_STORAGE, cleanTok);
-      showToast('Đã lưu cấu hình Cloudflare Workers AI.');
-    } else {
-      localStorage.removeItem(HTV_CF_ACCOUNT_STORAGE);
-      localStorage.removeItem(HTV_CF_TOKEN_STORAGE);
-      showToast('Đã xoá cấu hình Cloudflare Workers AI.');
-    }
-  } catch (_) {}
-  renderAiMessages('main');
-  renderAiMessages('drawer');
+function htvGetConfiguredProviderNames() {
+  const names = [];
+  if (getGroqApiKey()) names.push('Groq');
+  if (getGeminiApiKey()) names.push('Gemini');
+  if (htvGetStoredTrim(HTV_OPENROUTER_KEY_STORAGE)) names.push('OpenRouter');
+  if (htvGetStoredTrim(HTV_MISTRAL_KEY_STORAGE)) names.push('Mistral');
+  if (htvGetStoredTrim(HTV_GITHUB_KEY_STORAGE)) names.push('GitHub');
+  if (htvGetStoredTrim(HTV_CF_ACCOUNT_STORAGE) && htvGetStoredTrim(HTV_CF_TOKEN_STORAGE)) names.push('Cloudflare');
+  return names;
 }
 
 function htvCountConfiguredAiProviders() {
@@ -1425,33 +1365,6 @@ function htvGetSupabaseMissionConfig() {
   return { url: url, anonKey: anonKey, familyCode: familyCode };
 }
 
-function htvConfigureSupabaseMissions() {
-  const cur = htvGetSupabaseMissionConfig() || { url: '', anonKey: '', familyCode: state.familyCode || 'GIADINH123' };
-  const nextUrl = window.prompt('Nhập Supabase Project URL (vd: https://xxxx.supabase.co):', cur.url);
-  if (nextUrl === null) return;
-  const nextKey = window.prompt('Nhập Supabase anon public key:', cur.anonKey);
-  if (nextKey === null) return;
-  const nextCode = window.prompt('Nhập Mã gia đình dùng chung giữa máy bố mẹ và máy bé (vd: GIADINH123):', cur.familyCode);
-  if (nextCode === null) return;
-
-  const cleanUrl = nextUrl.trim().replace(/\/+$/, '');
-  const cleanKey = nextKey.trim();
-  const cleanCode = (nextCode.trim() || 'GIADINH123').toUpperCase();
-  try {
-    if (cleanUrl && cleanKey) {
-      localStorage.setItem(HTV_SB_URL_KEY, cleanUrl);
-      localStorage.setItem(HTV_SB_ANON_KEY, cleanKey);
-    } else {
-      localStorage.removeItem(HTV_SB_URL_KEY);
-      localStorage.removeItem(HTV_SB_ANON_KEY);
-    }
-  } catch (_) {}
-  state.familyCode = cleanCode;
-  saveState();
-  showToast(cleanUrl && cleanKey ? ('Đã lưu cấu hình đồng bộ (' + cleanCode + ').') : 'Đã tắt đồng bộ Supabase cho nhiệm vụ.');
-  htvPullParentMissionsFromCloud();
-}
-
 async function htvPushParentMissionsToCloud(scopeKey, missionsArr) {
   const cfg = htvGetSupabaseMissionConfig();
   if (!cfg) return false;
@@ -1554,56 +1467,273 @@ function htvToggleAiMode() {
   htvSetAiMode(htvAiMode === 'code' ? 'tutor' : 'code', true);
 }
 
-function htvOpenParentMenu() {
-  const entered = window.prompt('🔒 Nhập mã PIN Phụ huynh (mặc định lần đầu là 1234):');
+/* =========================================================
+   NHẬP & KIỂM TRA CẤU HÌNH — MỘT CÁCH DUY NHẤT
+   - Mọi key/cấu hình đều nhập qua htvOpenApiKeysModal()
+   - Mọi chỗ mở cửa sổ này từ phía bé đều phải qua htvRequireParentPin()
+   - Mọi key đều đi qua cùng một pipeline: định dạng -> kiểm tra trực tuyến -> lưu
+   ========================================================= */
+const HTV_KEY_FIELDS = [
+  { id: 'groq', label: 'Groq', storage: HTV_GROQ_KEY_STORAGE, kind: 'secret', hint: 'console.groq.com/keys' },
+  { id: 'gemini', label: 'Gemini', storage: HTV_GEMINI_KEY_STORAGE, kind: 'secret', hint: 'aistudio.google.com' },
+  { id: 'openrouter', label: 'OpenRouter (:free)', storage: HTV_OPENROUTER_KEY_STORAGE, kind: 'secret', hint: 'openrouter.ai/keys' },
+  { id: 'mistral', label: 'Mistral (Codestral)', storage: HTV_MISTRAL_KEY_STORAGE, kind: 'secret', hint: 'console.mistral.ai' },
+  { id: 'github', label: 'GitHub Models', storage: HTV_GITHUB_KEY_STORAGE, kind: 'secret', hint: 'github.com/settings/tokens (quyền models:read)' },
+  { id: 'ghrepo', label: 'GitHub Repo (tạo repo, ghi file)', storage: HTV_GITHUB_REPO_TOKEN_STORAGE, kind: 'secret', hint: 'github.com/settings/tokens (quyền repo)' },
+  { id: 'cfacc', label: 'Cloudflare Account ID', storage: HTV_CF_ACCOUNT_STORAGE, kind: 'plain', hint: 'dash.cloudflare.com' },
+  { id: 'cftok', label: 'Cloudflare API Token (Workers AI)', storage: HTV_CF_TOKEN_STORAGE, kind: 'secret', hint: 'dash.cloudflare.com/profile/api-tokens' },
+  { id: 'sburl', label: 'Supabase Project URL', storage: HTV_SB_URL_KEY, kind: 'plain', hint: 'Supabase → Project Settings → API' },
+  { id: 'sbanon', label: 'Supabase anon public key', storage: HTV_SB_ANON_KEY, kind: 'secret', hint: 'Supabase → Project Settings → API' },
+  { id: 'family', label: 'Mã gia đình (máy bố mẹ và máy bé dùng chung)', storage: null, kind: 'plain', hint: 'tự đặt, ví dụ GIADINH123' }
+];
+
+// Cổng PIN: mọi thao tác nhập cấu hình từ phía bé đều đi qua đây
+function htvRequireParentPin(onOk) {
+  const entered = window.prompt('🔒 Nhập mã PIN Phụ huynh:');
   if (entered === null) return;
   if (entered.trim() !== getParentPin()) {
     showToast('Sai mã PIN phụ huynh!');
     return;
   }
-  const tag = function (ok) { return ok ? '✅' : '➕'; };
-  const modeName = htvAiMode === 'code' ? 'Lập trình' : (htvAiMode === 'parent' ? 'Phụ Huynh' : 'Học');
-  const choice = window.prompt(
-    '⚙️ CÀI ĐẶT PHỤ HUYNH (Nhập số 1-10):\n' +
-    '1. ' + tag(getGroqApiKey()) + ' Groq API Key\n' +
-    '2. ' + tag(getGeminiApiKey()) + ' Gemini API Key\n' +
-    '3. ' + tag(htvGetStoredTrim(HTV_OPENROUTER_KEY_STORAGE)) + ' OpenRouter API Key (:free)\n' +
-    '4. ' + tag(htvGetStoredTrim(HTV_MISTRAL_KEY_STORAGE)) + ' Mistral API Key (Codestral)\n' +
-    '5. ' + tag(htvGetStoredTrim(HTV_GITHUB_KEY_STORAGE)) + ' GitHub Models Token\n' +
-    '6. ' + tag(htvGetStoredTrim(HTV_CF_ACCOUNT_STORAGE) && htvGetStoredTrim(HTV_CF_TOKEN_STORAGE)) + ' Cloudflare Workers AI\n' +
-    '7. Đổi mã PIN phụ huynh\n' +
-    '8. Chuyển chế độ AI (hiện tại: ' + modeName + ')\n' +
-    '9. Cài đặt đồng bộ Supabase cho nhiệm vụ\n' +
-    '10. ' + tag(htvGetStoredTrim(HTV_GITHUB_REPO_TOKEN_STORAGE)) + ' GitHub Repo Token'
-  );
-  if (choice === null) return;
+  onOk();
+}
 
-  const actions = {
-    '1': configureGroqKey,
-    '2': configureGeminiKey,
-    '3': configureOpenRouterKey,
-    '4': configureMistralKey,
-    '5': configureGithubModelsKey,
-    '6': configureCloudflareAi,
-    '8': htvToggleAiMode,
-    '9': htvConfigureSupabaseMissions,
-    '10': configureGithubRepoToken
+function htvCloseApiKeysModal() {
+  const m = document.getElementById('htv-keys-modal');
+  if (m && m.parentElement) m.parentElement.removeChild(m);
+}
+
+function htvInitialFieldValue(f) {
+  if (f.id === 'family') return state.familyCode || 'GIADINH123';
+  return f.storage ? htvGetStoredTrim(f.storage) : '';
+}
+
+// Quy tắc định dạng dùng chung cho mọi ô
+function htvCheckFieldFormat(f, raw) {
+  if (f.storage && HTV_KEY_RULES[f.storage]) return htvValidateApiKeyFormat(f.storage, raw);
+  const clean = f.kind === 'plain' ? String(raw || '').trim() : htvNormalizeKey(raw);
+  if (!clean) return { ok: true, empty: true, clean: '' };
+  if (f.id === 'sburl' && !/^https:\/\/\S+$/.test(clean)) {
+    return { ok: false, message: 'URL phải bắt đầu bằng https://' };
+  }
+  if (f.kind === 'secret' && clean.length < 20) {
+    return { ok: false, message: 'Key quá ngắn (' + clean.length + ' ký tự), có thể bạn copy bị thiếu.' };
+  }
+  return { ok: true, empty: false, clean: clean };
+}
+
+// Kiểm tra trực tuyến Supabase: 401/403 là key sai, còn lại là chưa xác nhận được
+async function htvVerifySupabase(url, anon) {
+  try {
+    const res = await fetch(url + '/rest/v1/', { headers: { 'apikey': anon, 'Authorization': 'Bearer ' + anon } });
+    if (res.ok) return { status: 'ok', message: '' };
+    if (res.status === 401 || res.status === 403) return { status: 'invalid', message: 'HTTP ' + res.status };
+    return { status: 'network', message: 'HTTP ' + res.status };
+  } catch (err) {
+    return { status: 'network', message: (err && err.message) || 'Không kết nối được' };
+  }
+}
+
+function htvCreateKeyField(inputs, f, value) {
+  const wrap = document.createElement('div');
+  wrap.style.cssText = 'margin-bottom:10px;';
+
+  const label = document.createElement('div');
+  label.textContent = f.label;
+  label.style.cssText = 'font-size:13px;font-weight:700;color:#1e293b;margin-bottom:4px;';
+
+  const input = document.createElement('input');
+  input.type = f.kind === 'secret' ? 'password' : 'text';
+  input.value = value || '';
+  input.autocomplete = 'off';
+  input.spellcheck = false;
+  input.style.cssText = 'width:100%;box-sizing:border-box;padding:8px 10px;border:1px solid #cbd5e1;border-radius:10px;font-size:14px;';
+
+  const hint = document.createElement('div');
+  hint.textContent = 'Lấy tại: ' + f.hint;
+  hint.style.cssText = 'font-size:11px;color:#94a3b8;margin-top:3px;';
+
+  wrap.appendChild(label);
+  wrap.appendChild(input);
+  wrap.appendChild(hint);
+  inputs[f.id] = input;
+  return wrap;
+}
+
+function htvOpenApiKeysModal() {
+  htvCloseApiKeysModal();
+
+  const overlay = document.createElement('div');
+  overlay.id = 'htv-keys-modal';
+  overlay.style.cssText = 'position:fixed;inset:0;z-index:9998;background:rgba(15,23,42,0.6);display:flex;align-items:center;justify-content:center;padding:12px;';
+
+  const card = document.createElement('div');
+  card.style.cssText = 'background:#fff;border-radius:16px;width:100%;max-width:460px;max-height:92vh;overflow-y:auto;padding:16px;box-shadow:0 10px 30px rgba(0,0,0,0.25);';
+
+  const title = document.createElement('div');
+  title.textContent = '🔑 Nhập & kiểm tra cấu hình';
+  title.style.cssText = 'font-weight:800;font-size:16px;color:#0f172a;margin-bottom:4px;';
+
+  const note = document.createElement('div');
+  note.textContent = 'Để trống ô nào thì ô đó sẽ bị xoá. Mọi key được kiểm tra trước khi lưu; nếu có lỗi thì không lưu gì, để bạn sửa một lần.';
+  note.style.cssText = 'font-size:12px;color:#64748b;margin-bottom:12px;';
+
+  card.appendChild(title);
+  card.appendChild(note);
+
+  const inputs = {};
+  HTV_KEY_FIELDS.forEach(function (f) {
+    card.appendChild(htvCreateKeyField(inputs, f, htvInitialFieldValue(f)));
+  });
+
+  const showLabel = document.createElement('label');
+  showLabel.style.cssText = 'display:flex;align-items:center;gap:6px;font-size:12px;color:#334155;margin:4px 0 10px;';
+  const showBox = document.createElement('input');
+  showBox.type = 'checkbox';
+  showBox.onchange = function () {
+    const t = showBox.checked ? 'text' : 'password';
+    HTV_KEY_FIELDS.forEach(function (f) { if (f.kind === 'secret') inputs[f.id].type = t; });
+  };
+  showLabel.appendChild(showBox);
+  showLabel.appendChild(document.createTextNode('Hiện key để kiểm tra'));
+  card.appendChild(showLabel);
+
+  const statusEl = document.createElement('div');
+  statusEl.style.cssText = 'font-size:13px;color:#334155;white-space:pre-line;min-height:4px;margin-bottom:10px;';
+  card.appendChild(statusEl);
+
+  const btnRow = document.createElement('div');
+  btnRow.style.cssText = 'display:flex;gap:8px;justify-content:flex-end;';
+
+  const cancelBtn = document.createElement('button');
+  cancelBtn.type = 'button';
+  cancelBtn.textContent = 'Huỷ';
+  cancelBtn.style.cssText = 'padding:9px 16px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;color:#334155;font-weight:700;';
+  cancelBtn.onclick = htvCloseApiKeysModal;
+
+  const saveBtn = document.createElement('button');
+  saveBtn.type = 'button';
+  saveBtn.textContent = '💾 Kiểm tra & lưu';
+  saveBtn.style.cssText = 'padding:9px 16px;border-radius:10px;border:none;background:#4f46e5;color:#fff;font-weight:700;';
+  saveBtn.onclick = function () { htvSaveAllApiKeys(inputs, statusEl, saveBtn); };
+
+  btnRow.appendChild(cancelBtn);
+  btnRow.appendChild(saveBtn);
+  card.appendChild(btnRow);
+
+  overlay.appendChild(card);
+  document.body.appendChild(overlay);
+}
+
+async function htvSaveAllApiKeys(inputs, statusEl, saveBtn) {
+  const setStatus = function (text, isError) {
+    statusEl.textContent = text;
+    statusEl.style.color = isError ? '#b91c1c' : '#334155';
   };
 
-  const c = choice.trim();
-  if (c === '7') {
-    const nextPin = window.prompt('Nhập mã PIN mới (4-6 chữ số):');
-    if (nextPin === null) return;
-    const cleanPin = nextPin.trim();
-    if (!/^\d{4,6}$/.test(cleanPin)) {
-      showToast('Mã PIN cần từ 4 đến 6 chữ số.');
+  const errors = [];
+  const got = {};    // id -> giá trị đã làm sạch ('' nếu để trống)
+  const plan = [];   // { storage, value } hoặc { family } — value rỗng nghĩa là xoá
+  const checks = []; // các kiểm tra trực tuyến cần chạy
+
+  HTV_KEY_FIELDS.forEach(function (f) {
+    const check = htvCheckFieldFormat(f, inputs[f.id].value);
+    if (!check.ok) {
+      errors.push(f.label + ': ' + check.message);
       return;
     }
-    try { localStorage.setItem(HTV_PARENT_PIN_KEY, cleanPin); } catch (_) {}
-    showToast('Đã đổi mã PIN phụ huynh thành công.');
+    got[f.id] = check.empty ? '' : check.clean;
+    if (f.id === 'family') {
+      plan.push({ family: check.clean || 'GIADINH123' });
+      return;
+    }
+    plan.push({ storage: f.storage, value: got[f.id] });
+    if (got[f.id] && f.kind === 'secret' && f.id !== 'sbanon') {
+      checks.push({ label: f.label, run: function () { return htvVerifyApiKeyLive(f.storage, got[f.id]); } });
+    }
+  });
+
+  if (!!got.cfacc !== !!got.cftok) errors.push('Cloudflare: cần cả Account ID và API Token, hoặc để trống cả hai.');
+  if (!!got.sburl !== !!got.sbanon) errors.push('Supabase: cần cả URL và anon key, hoặc để trống cả hai.');
+  if (got.sburl && got.sbanon) {
+    checks.push({ label: 'Supabase', run: function () { return htvVerifySupabase(got.sburl, got.sbanon); } });
+  }
+
+  if (errors.length) {
+    setStatus('❌ Chưa lưu. Sửa các lỗi sau:\n- ' + errors.join('\n- '), true);
     return;
   }
-  if (actions[c]) actions[c]();
+
+  setStatus('Đang kiểm tra ' + checks.length + ' cấu hình trực tuyến...', false);
+  saveBtn.disabled = true;
+  saveBtn.style.opacity = '0.6';
+  const results = await Promise.all(checks.map(function (c) { return c.run(); }));
+  saveBtn.disabled = false;
+  saveBtn.style.opacity = '1';
+
+  const invalid = [];
+  const offline = [];
+  results.forEach(function (r, i) {
+    if (r.status === 'invalid') invalid.push(checks[i].label + ': ' + r.message);
+    else if (r.status === 'network') offline.push(checks[i].label);
+  });
+
+  if (invalid.length) {
+    setStatus('❌ Chưa lưu. Các cấu hình sau không hợp lệ hoặc đã bị thu hồi:\n- ' + invalid.join('\n- '), true);
+    return;
+  }
+
+  plan.forEach(function (p) {
+    if (p.family) {
+      state.familyCode = p.family;
+      return;
+    }
+    try {
+      if (p.value) localStorage.setItem(p.storage, p.value);
+      else localStorage.removeItem(p.storage);
+    } catch (_) {}
+  });
+  saveState();
+
+  htvCloseApiKeysModal();
+  renderAiMessages('main');
+  renderAiMessages('drawer');
+  htvPullParentMissionsFromCloud();
+
+  const names = htvGetConfiguredProviderNames();
+  let msg = '✅ Đã lưu cấu hình. Đang bật: ' + (names.length ? names.join(', ') : 'chưa có');
+  if (offline.length) msg += '. Chưa kiểm tra được mạng: ' + offline.join(', ');
+  showToast(msg);
+}
+
+function htvOpenParentMenu() {
+  htvRequireParentPin(function () {
+    const modeName = htvAiMode === 'code' ? 'Lập trình' : (htvAiMode === 'parent' ? 'Phụ Huynh' : 'Học');
+    const choice = window.prompt(
+      '⚙️ CÀI ĐẶT PHỤ HUYNH (nhập số 1-3):\n' +
+      '1. 🔑 Nhập & kiểm tra API key, Supabase, mã gia đình\n' +
+      '2. Đổi mã PIN phụ huynh\n' +
+      '3. Chuyển chế độ AI (hiện tại: ' + modeName + ')'
+    );
+    if (choice === null) return;
+
+    const c = choice.trim();
+    if (c === '1') {
+      htvOpenApiKeysModal();
+    } else if (c === '2') {
+      const nextPin = window.prompt('Nhập mã PIN mới (4-6 chữ số):');
+      if (nextPin === null) return;
+      const cleanPin = nextPin.trim();
+      if (!/^\d{4,6}$/.test(cleanPin)) {
+        showToast('Mã PIN cần từ 4 đến 6 chữ số.');
+        return;
+      }
+      try { localStorage.setItem(HTV_PARENT_PIN_KEY, cleanPin); } catch (_) {}
+      showToast('Đã đổi mã PIN phụ huynh thành công.');
+    } else if (c === '3') {
+      htvToggleAiMode();
+    }
+  });
 }
 
 function htvHandleParentSecretTap() {
@@ -2143,11 +2273,11 @@ function htvGithubHeaders(token) {
 }
 
 async function htvEnsureGithubRepoToken() {
-  let token = htvGetStoredTrim(HTV_GITHUB_REPO_TOKEN_STORAGE);
+  const token = htvGetStoredTrim(HTV_GITHUB_REPO_TOKEN_STORAGE);
   if (token) return token;
-  await configureGithubRepoToken();
-  token = htvGetStoredTrim(HTV_GITHUB_REPO_TOKEN_STORAGE);
-  return token || null;
+  showToast('Chưa có GitHub Repo Token. Phụ huynh nhập ở cửa sổ API key, rồi bấm lại.');
+  htvRequireParentPin(htvOpenApiKeysModal);
+  return null;
 }
 
 async function htvPushCodeMessageToGithub(target, msgIdx) {
@@ -2559,7 +2689,9 @@ function renderAiMessages(target) {
   if (htvAiMode === 'parent') {
     statusText = '👨‍👩‍👧 Giao nhiệm vụ cho ' + htvEscapeHtml(aiProfile.name) + ' (Lớp ' + aiProfile.grade + ')';
   } else if (hasAny) {
-    statusText = htvAiMode === 'code' ? '💻 Chế độ Lập trình' : '✅ Gia sư AI sẵn sàng';
+    statusText = htvAiMode === 'code'
+      ? '💻 Chế độ Lập trình · ' + htvGetConfiguredProviderNames().join(', ')
+      : '✅ AI đang bật: ' + htvGetConfiguredProviderNames().join(', ');
   }
 
   const bannerCls = htvAiMode === 'parent'
@@ -2614,7 +2746,7 @@ function renderAiMessages(target) {
             '<button type="button" onclick="sendQuickPrompt(\'Tạo 1 file HTML trò chơi đoán số từ 1 đến 20 thật vui cho học sinh lớp ' + aiProfile.grade + '\',' + (mode === 'drawer') + ')" class="htv-quick-chip rounded-lg bg-white/10 border border-white/20 font-bold text-white">🎮 Game đoán số</button>' +
             '<button type="button" onclick="sendQuickPrompt(\'Tạo 1 file HTML flashcard lật thẻ học 10 từ vựng tiếng Anh lớp ' + aiProfile.grade + '\',' + (mode === 'drawer') + ')" class="htv-quick-chip rounded-lg bg-white/10 border border-white/20 font-bold text-white">🃏 Flashcard Anh</button>' +
             '<button type="button" onclick="sendQuickPrompt(\'Tạo 1 file HTML đồng hồ đếm ngược học bài 25 phút dễ thương\',' + (mode === 'drawer') + ')" class="htv-quick-chip rounded-lg bg-white/10 border border-white/20 font-bold text-white">⏰ Đồng hồ học bài</button>' +
-            '<button type="button" onclick="configureGithubRepoToken().then(function(){ renderAiMessages(\'' + mode + '\'); });" class="htv-quick-chip rounded-lg ' + (ghTokenOk ? 'bg-emerald-600/80 border-emerald-400 text-white' : 'bg-amber-500/90 border-amber-300 text-slate-900') + ' border font-bold">' + (ghTokenOk ? '✅ GitHub Token' : '🔑 GitHub Token') + '</button>' +
+            '<button type="button" onclick="htvRequireParentPin(htvOpenApiKeysModal);" class="htv-quick-chip rounded-lg ' + (ghTokenOk ? 'bg-emerald-600/80 border-emerald-400 text-white' : 'bg-amber-500/90 border-amber-300 text-slate-900') + ' border font-bold">' + (ghTokenOk ? '✅ GitHub Token' : '🔑 GitHub Token') + '</button>' +
           '</div>' +
         '</div>'
       )
