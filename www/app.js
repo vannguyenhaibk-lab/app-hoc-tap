@@ -2887,10 +2887,6 @@ async function htvCallOpenAiCompatible(providerName, endpoint, models, list, bot
   for (let i = 0; i < models.length; i++) {
     const model = models[i];
     try {
-      if (i > 0) {
-        list[botIdx] = { role: 'bot', text: 'Đang thử ' + providerName + ' (' + model + ')...' };
-        renderAiMessages(mode);
-      }
       const body = { model: model, messages: messages, temperature: htvAiMode === 'code' ? 0.2 : 0.4 };
       if (model.indexOf('qwen/') === 0) body.reasoning_effort = 'none';
       const headers = Object.assign({
@@ -2921,10 +2917,6 @@ async function htvCallGeminiWithFallback(list, botIdx, mode, clean, systemInstru
   for (let i = 0; i < HTV_GEMINI_MODELS.length; i++) {
     const model = HTV_GEMINI_MODELS[i];
     try {
-      if (i > 0) {
-        list[botIdx] = { role: 'bot', text: 'Đang thử Gemini (' + model + ')...' };
-        renderAiMessages(mode);
-      }
       const data = await htvFetchJsonWithTimeout(
         HTV_GEMINI_ENDPOINT,
         {
@@ -3098,10 +3090,6 @@ async function sendMessageToGemini(text, target) {
   try {
     for (let p = 0; p < providers.length; p++) {
       const prov = providers[p];
-      if (p > 0) {
-        list[botIdx] = { role: 'bot', text: 'Đang chuyển sang ' + prov.name + '...' };
-        renderAiMessages(mode);
-      }
       const pRes = await prov.run();
       if (pRes && pRes.ok) {
         list[botIdx] = { role: 'bot', text: pRes.text };
