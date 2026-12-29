@@ -2159,74 +2159,6 @@ function htvStopSpeaking() {
   } catch (_) {}
 }
 
-function htvSplitSpeechChunks(text, maxLen) {
-  const limit = maxLen || 160;
-  const parts = String(text || '').split(/(?<=[.!?;\n])\s+/);
-  const chunks = [];
-  let buf = '';
-  parts.forEach(function (part) {
-    const p = part.trim();
-    if (!p) return;
-    if ((buf + ' ' + p).trim().length <= limit) {
-      buf = (buf + ' ' + p).trim();
-      return;
-    }
-    if (buf) chunks.push(buf);
-    if (p.length <= limit) {
-      buf = p;
-      return;
-    }
-    let wbuf = '';
-    p.split(/\s+/).forEach(function (w) {
-      if ((wbuf + ' ' + w).trim().length <= limit) {
-        wbuf = (wbuf + ' ' + w).trim();
-      } else {
-        if (wbuf) chunks.push(wbuf);
-        wbuf = w;
-      }
-    });
-    buf = wbuf;
-  });
-  if (buf) chunks.push(buf);
-  return chunks;
-}
-
-// Dự phòng khi SpeechSynthesis không dùng được (endpoint không chính thức, có thể ngừng bất kỳ lúc nào)
-function htvPlayAudioFallback(cleanText) {
-  if (typeof Audio !== 'function') {
-    showToast('Thiết bị này chưa hỗ trợ phát âm thanh.');
-    return;
-  }
-  const chunks = htvSplitSpeechChunks(cleanText, 160);
-  if (!chunks.length) return;
-  htvAudioQueueCancel = false;
-  let idx = 0;
-
-  function playNext() {
-    if (htvAudioQueueCancel || idx >= chunks.length) {
-      htvCurrentAudio = null;
-      return;
-    }
-    const q = encodeURIComponent(chunks[idx++]);
-    const url = 'https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=vi&q=' + q;
-    const audio = new Audio(url);
-    htvCurrentAudio = audio;
-    audio.onended = playNext;
-    audio.onerror = function () {
-      htvCurrentAudio = null;
-      showToast('Không phát được giọng đọc (kiểm tra mạng nhé).');
-    };
-    const p = audio.play();
-    if (p && typeof p.catch === 'function') {
-      p.catch(function () {
-        htvCurrentAudio = null;
-        showToast('Không phát được giọng đọc (kiểm tra âm lượng hoặc mạng nhé).');
-      });
-    }
-  }
-  playNext();
-}
-
 function htvCleanTextForSpeech(raw) {
   let t = String(raw || '');
   t = t.replace(/\\frac\{([^}]+)\}\{([^}]+)\}/g, '$1 phần $2');
@@ -2248,21 +2180,44 @@ function htvSpeakText(text) {
   if (!clean) return;
   htvStopSpeaking();
 
-  if (window.speechSynthesis && typeof window.SpeechSynthesisUtterance === 'function') {
-    try {
-      const utter = new SpeechSynthesisUtterance(clean);
-      utter.lang = 'vi-VN';
-      utter.rate = 0.96;
-      utter.pitch = 1.02;
-      const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
-      const viVoice = voices.find(function (v) { return v.lang && v.lang.toLowerCase().indexOf('vi') === 0; });
-      if (viVoice) utter.voice = viVoice;
-      utter.onerror = function () { htvPlayAudioFallback(clean); };
-      window.speechSynthesis.speak(utter);
-      return;
-    } catch (_) {}
+  if (!window.speechSynthesis || typeof window.SpeechSynthesisUtterance !== 'function') {
+    showToast('Máy này chưa hỗ trợ đọc giọng nói. Hãy cài Google Text-to-Speech.');
+    return;
   }
-  htvPlayAudioFallback(clean);
+
+  let spoken = false;
+  const doSpeak = function () {
+    if (spoken) return;
+    spoken = true;
+    const utter = new SpeechSynthesisUtterance(clean);
+    utter.lang = 'vi-VN';
+    utter.rate = 0.96;
+    utter.pitch = 1.02;
+    const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+    const viVoice = voices.find(function (v) { return v.lang && v.lang.toLowerCase().indexOf('vi') === 0; });
+    if (viVoice) {
+      utter.voice = viVoice;
+    } else {
+      showToast('Máy chưa có giọng tiếng Việt, đang đọc bằng giọng mặc định. Hãy tải giọng Tiếng Việt trong Google Text-to-Speech.');
+    }
+    utter.onerror = function (e) {
+      const code = e && e.error ? String(e.error) : 'không rõ';
+      showToast('Không đọc được câu trả lời (' + code + '). Kiểm tra âm lượng và Google Text-to-Speech.');
+    };
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(utter);
+  };
+
+  // Trên Android, danh sách giọng tải chậm: chờ tối đa 1 giây rồi đọc
+  if (window.speechSynthesis.getVoices && window.speechSynthesis.getVoices().length === 0) {
+    window.speechSynthesis.onvoiceschanged = function () {
+      window.speechSynthesis.onvoiceschanged = null;
+      doSpeak();
+    };
+    setTimeout(doSpeak, 1000);
+  } else {
+    doSpeak();
+  }
 }
 
 function htvSpeakMessageByIndex(target, idx) {
