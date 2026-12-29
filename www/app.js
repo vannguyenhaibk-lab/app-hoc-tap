@@ -1042,7 +1042,7 @@ const HTV_GITHUB_ENDPOINT = 'https://models.github.ai/inference/chat/completions
 
 // Danh sách model: nên kiểm tra lại với tài liệu từng nhà cung cấp trước khi phát hành
 const HTV_GROQ_MODELS = ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-120b'];
-const HTV_GEMINI_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-3.8-flash', 'gemini-4-hydrogen'];
+const HTV_GEMINI_MODELS = ['gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-3.1-flash-lite'];
 const HTV_OPENROUTER_MODELS = ['openai/gpt-oss-120b:free', 'openai/gpt-oss-20b:free', 'meta-llama/llama-3.3-70b-instruct:free', 'openrouter/free'];
 const HTV_MISTRAL_MODELS_TUTOR = ['mistral-small-latest', 'codestral-latest'];
 const HTV_MISTRAL_MODELS_CODE = ['codestral-latest', 'mistral-small-latest'];
@@ -2898,14 +2898,31 @@ async function htvCallOpenAiCompatible(providerName, endpoint, models, list, bot
         { method: 'POST', headers: headers, body: JSON.stringify(body) },
         providerName + ':' + model
       );
-      const reply = (data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '';
-      return { ok: true, text: String(reply).trim() || 'Mình chưa nhận được câu trả lời rõ ràng, bạn thử hỏi lại nhé!' };
+      const reply = String((data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || '').trim();
+      if (!reply) {
+        lastErr = new Error(providerName + ' trả về nội dung rỗng');
+        continue;
+      }
+      return { ok: true, text: reply };
     } catch (err) {
       lastErr = err;
       if (!htvShouldRetryAiError(err)) break;
     }
   }
   return { ok: false, error: lastErr };
+}
+
+function htvExtractGeminiText(data) {
+  if (!data) return '';
+  if (typeof data.output_text === 'string' && data.output_text.trim()) return data.output_text.trim();
+  const parts = [];
+  (Array.isArray(data.steps) ? data.steps : []).forEach(function (step) {
+    if (!step || step.type !== 'model_output' || !Array.isArray(step.content)) return;
+    step.content.forEach(function (c) {
+      if (c && c.type === 'text' && c.text) parts.push(c.text);
+    });
+  });
+  return parts.join('\n').trim();
 }
 
 async function htvCallGeminiWithFallback(list, botIdx, mode, clean, systemInstruction, apiKey) {
@@ -2926,12 +2943,12 @@ async function htvCallGeminiWithFallback(list, botIdx, mode, clean, systemInstru
         },
         model
       );
+      const reply = htvExtractGeminiText(data);
+      if (!reply) {
+        lastErr = new Error('Gemini trả về nội dung rỗng');
+        continue;
+      }
       htvSetActivePrevId(mode, (data && data.id) || htvGetActivePrevId(mode));
-      const reply = (data && data.output_text) ||
-        (data && Array.isArray(data.outputs)
-          ? data.outputs.map(function (x) { return x && x.text ? x.text : ''; }).join('\n').trim()
-          : '') ||
-        'Mình chưa nhận được câu trả lời rõ ràng, bạn thử hỏi lại nhé!';
       return { ok: true, text: reply };
     } catch (err) {
       lastErr = err;
