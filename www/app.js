@@ -1469,7 +1469,7 @@ function htvOpenParentMenu() {
     '8. Đổi mã PIN phụ huynh\n' +
     '9. Chuyển chế độ AI (hiện tại: ' + (htvAiMode === 'code' ? 'Lập trình' : (htvAiMode === 'parent' ? 'Phụ Huynh' : 'Học')) + ')\n' +
     '10. Cài đặt đồng bộ Supabase cho nhiệm vụ\n' +
-    '11. ' + tag(htvGetStoredTrim(HTV_GITHUB_REPO_TOKEN_STORAGE)) + ' GitHub Repo Token (tạo dự án tự động)'
+    '11. ' + tag(htvGetStoredTrim(HTV_GITHUB_REPO_TOKEN_STORAGE)) + ' GitHub Repo Token (cũng hiện nút ở chế độ Code)'
   );
   if (choice === null) return;
   const c = choice.trim();
@@ -1701,6 +1701,68 @@ function htvUpdateMicButtons() {
   });
 }
 
+
+function htvEnsureResponsiveStyles() {
+  if (typeof document === 'undefined' || !document.head) return;
+  if (document.getElementById('htv-responsive-style')) return;
+  const style = document.createElement('style');
+  style.id = 'htv-responsive-style';
+  style.textContent = [
+    '*, *::before, *::after { box-sizing: border-box; }',
+    'html, body { max-width: 100%; overflow-x: hidden; -webkit-text-size-adjust: 100%; }',
+    'body { padding-bottom: env(safe-area-inset-bottom, 0px); }',
+    'main, section, .htv-card { max-width: 100%; min-width: 0; }',
+    'img, video, svg, canvas, iframe { max-width: 100%; }',
+    '.htv-chat-form { display: flex !important; align-items: center !important; gap: 6px !important; width: 100% !important; max-width: 100% !important; flex-wrap: nowrap !important; padding-left: 4px; padding-right: 4px; }',
+    '#ai-input-main, #ai-input-drawer { flex: 1 1 0% !important; min-width: 0 !important; width: 0 !important; max-width: 100% !important; font-size: 15px !important; padding-left: 12px !important; padding-right: 10px !important; }',
+    '#htv-mic-btn-main, #htv-mic-btn-drawer { flex: 0 0 auto !important; flex-shrink: 0 !important; white-space: nowrap !important; padding: 8px 10px !important; min-width: 40px; }',
+    '.htv-chat-form button[type="submit"], .htv-chat-form button:last-child { flex: 0 0 auto !important; flex-shrink: 0 !important; white-space: nowrap !important; padding-left: 12px !important; padding-right: 12px !important; font-size: 14px !important; }',
+    '.htv-quick-list { display: flex !important; flex-wrap: wrap !important; flex-direction: row !important; align-items: stretch !important; align-content: flex-start !important; gap: 8px !important; width: 100% !important; max-width: 100% !important; overflow-x: visible !important; white-space: normal !important; padding-bottom: 4px !important; }',
+    '.htv-quick-chip { flex: 0 1 auto !important; max-width: 100% !important; font-size: 13px !important; line-height: 1.35 !important; padding: 8px 12px !important; white-space: normal !important; word-break: break-word !important; text-align: left !important; min-height: 36px !important; }',
+    '.htv-subject-list { display: flex !important; flex-wrap: wrap !important; gap: 6px !important; width: 100% !important; overflow-x: visible !important; }',
+    '.htv-subject-pill { font-size: 13px !important; line-height: 1.25 !important; padding: 6px 11px !important; white-space: normal !important; }',
+    '#ai-messages-main, #ai-messages-drawer, #ai-chat-main, #ai-chat-drawer { overflow-x: hidden !important; max-width: 100% !important; }',
+    '#ai-messages-main > div, #ai-messages-drawer > div { min-width: 0 !important; max-width: 100% !important; }',
+    '#ai-messages-main > div > div, #ai-messages-drawer > div > div { overflow-wrap: anywhere !important; word-break: break-word !important; min-width: 0 !important; }',
+    '@media (max-width: 640px) {',
+    '  header { padding-left: 10px !important; padding-right: 10px !important; }',
+    '  .htv-chat-form { gap: 4px !important; }',
+    '  #ai-input-main, #ai-input-drawer { font-size: 15px !important; padding: 8px 10px !important; }',
+    '  .htv-chat-form button[type="submit"], .htv-chat-form button:last-child { padding-left: 10px !important; padding-right: 10px !important; font-size: 13px !important; }',
+    '  #htv-mic-btn-main, #htv-mic-btn-drawer { padding: 8px 8px !important; min-width: 36px !important; }',
+    '}',
+    '@media (min-width: 768px) {',
+    '  main { max-width: 980px !important; margin-left: auto !important; margin-right: auto !important; padding-left: 20px !important; padding-right: 20px !important; }',
+    '  .htv-quick-chip { font-size: 14px !important; padding: 9px 14px !important; }',
+    '}'
+  ].join('\n');
+  document.head.appendChild(style);
+}
+
+function htvApplyResponsiveLayout() {
+  if (typeof document === 'undefined') return;
+  htvEnsureResponsiveStyles();
+
+  // Fix chat input bars so Input + Mic + Send always fit on phone & tablet
+  ['ai-input-main', 'ai-input-drawer'].forEach(function (inputId) {
+    const input = document.getElementById(inputId);
+    if (!input || !input.parentElement) return;
+    input.parentElement.classList.add('htv-chat-form');
+  });
+
+  // Convert all quick-prompt chip groups (including static ones in index.html) into natural multi-line flex lists without shrinking text
+  const quickBtns = document.querySelectorAll('button[onclick*="sendQuickPrompt"]');
+  quickBtns.forEach(function (btn) {
+    btn.classList.add('htv-quick-chip');
+    btn.classList.remove('shrink-0', 'whitespace-nowrap', 'text-[10px]', 'text-[11px]');
+    const parent = btn.parentElement;
+    if (parent) {
+      parent.classList.add('htv-quick-list');
+      parent.classList.remove('overflow-x-auto', 'flex-nowrap', 'whitespace-nowrap', 'no-scrollbar');
+    }
+  });
+}
+
 function htvInjectMicButtons() {
   ['main', 'drawer'].forEach(function (mode) {
     const input = document.getElementById(mode === 'drawer' ? 'ai-input-drawer' : 'ai-input-main');
@@ -1715,6 +1777,7 @@ function htvInjectMicButtons() {
     input.parentElement.insertBefore(btn, input.nextSibling);
   });
   htvUpdateMicButtons();
+  htvApplyResponsiveLayout();
 }
 
 async function htvEnsureMicPermission() {
@@ -2006,7 +2069,7 @@ function htvUtf8ToBase64(str) {
 
 async function htvPushCodeMessageToGithub(target, msgIdx) {
   const mode = target === 'drawer' ? 'drawer' : 'main';
-  const list = mode === 'drawer' ? state.chatDrawer : state.chatMain;
+  const list = htvGetActiveChatList(mode);
   const msg = list && list[Number(msgIdx)];
   if (!msg || !msg.text) return;
 
@@ -2125,7 +2188,7 @@ async function htvUpdateSingleFileInRepo(cacheId, target) {
 
   let token = htvGetStoredTrim(HTV_GITHUB_REPO_TOKEN_STORAGE);
   if (!token) {
-    showToast('Chưa cài đặt GitHub Repo Token (mở Menu Phụ Huynh mục 11).');
+    showToast('Chưa có GitHub Repo Token — hãy dán token để tiếp tục.');
     configureGithubRepoToken();
     token = htvGetStoredTrim(HTV_GITHUB_REPO_TOKEN_STORAGE);
     if (!token) return;
@@ -2522,11 +2585,11 @@ function renderAiMessages(target) {
   const activeSubject = htvEnsureValidAiSubject();
   const subjectTabsHtml = htvAiMode === 'tutor'
     ? (
-        '<div class="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">' +
-          '<button type="button" onclick="htvRequestAiSlideDeck(\'' + (target === 'drawer' ? 'drawer' : 'main') + '\')" class="shrink-0 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-400 border border-amber-500 text-slate-900 shadow-sm">📊 Tạo Slide</button>' +
+        '<div class="htv-subject-list flex flex-wrap items-center gap-1.5 pb-1">' +
+          '<button type="button" onclick="htvRequestAiSlideDeck(\'' + (target === 'drawer' ? 'drawer' : 'main') + '\')" class="htv-subject-pill rounded-full font-bold bg-amber-400 border border-amber-500 text-slate-900 shadow-sm">📊 Tạo Slide</button>' +
           htvGetAiSubjectsForCurrentGrade().map(function (s) {
             const active = s.key === activeSubject.key;
-            return '<button type="button" onclick="htvSelectAiSubject(\'' + htvEscapeAttr(s.key) + '\')" class="shrink-0 px-2.5 py-1 rounded-full text-[11px] font-bold border ' +
+            return '<button type="button" onclick="htvSelectAiSubject(\'' + htvEscapeAttr(s.key) + '\')" class="htv-subject-pill rounded-full font-bold border ' +
               (active ? 'bg-indigo-600 border-indigo-600 text-white shadow-sm' : 'bg-white border-slate-200 text-slate-600') + '">' +
               htvEscapeHtml(s.label) +
             '</button>';
@@ -2541,10 +2604,11 @@ function renderAiMessages(target) {
           '<div><strong class="text-emerald-300">🚀 Con có thể làm gì?</strong> Nói hoặc gõ ý tưởng bằng tiếng Việt để AI viết code, nhờ giải thích dễ hiểu từng dòng, sửa lỗi, bấm <b>⬇️ Tải file</b> hoặc đưa lên GitHub.</div>' +
           '<div><strong class="text-sky-300">🎨 Tạo ra sản phẩm gì?</strong> Trò chơi đoán số, thẻ học từ vựng tiếng Anh (flashcard), đồng hồ học bài, máy tính mini, thiệp chúc mừng động...</div>' +
           '<div><strong class="text-pink-300">🌟 Lợi ích cho con:</strong> Rèn tư duy logic, tự tin biến ý tưởng thành sản phẩm thật, làm quen công nghệ sớm và học được cách thử – sửa lỗi.</div>' +
-          '<div class="flex flex-wrap gap-1.5 pt-1">' +
-            '<button type="button" onclick="sendQuickPrompt(\'Tạo 1 file HTML trò chơi đoán số từ 1 đến 20 thật vui cho học sinh lớp ' + aiProfileCard.grade + '\',' + (target === 'drawer' ? 'true' : 'false') + ')" class="px-2.5 py-1 rounded-lg bg-white/10 border border-white/20 text-[11px] font-bold text-white">🎮 Game đoán số</button>' +
-            '<button type="button" onclick="sendQuickPrompt(\'Tạo 1 file HTML flashcard lật thẻ học 10 từ vựng tiếng Anh lớp ' + aiProfileCard.grade + '\',' + (target === 'drawer' ? 'true' : 'false') + ')" class="px-2.5 py-1 rounded-lg bg-white/10 border border-white/20 text-[11px] font-bold text-white">🃏 Flashcard Anh</button>' +
-            '<button type="button" onclick="sendQuickPrompt(\'Tạo 1 file HTML đồng hồ đếm ngược học bài 25 phút dễ thương\',' + (target === 'drawer' ? 'true' : 'false') + ')" class="px-2.5 py-1 rounded-lg bg-white/10 border border-white/20 text-[11px] font-bold text-white">⏰ Đồng hồ học bài</button>' +
+          '<div class="htv-quick-list pt-1">' +
+            '<button type="button" onclick="sendQuickPrompt(\'Tạo 1 file HTML trò chơi đoán số từ 1 đến 20 thật vui cho học sinh lớp ' + aiProfileCard.grade + '\',' + (target === 'drawer' ? 'true' : 'false') + ')" class="htv-quick-chip rounded-lg bg-white/10 border border-white/20 font-bold text-white">🎮 Game đoán số</button>' +
+            '<button type="button" onclick="sendQuickPrompt(\'Tạo 1 file HTML flashcard lật thẻ học 10 từ vựng tiếng Anh lớp ' + aiProfileCard.grade + '\',' + (target === 'drawer' ? 'true' : 'false') + ')" class="htv-quick-chip rounded-lg bg-white/10 border border-white/20 font-bold text-white">🃏 Flashcard Anh</button>' +
+            '<button type="button" onclick="sendQuickPrompt(\'Tạo 1 file HTML đồng hồ đếm ngược học bài 25 phút dễ thương\',' + (target === 'drawer' ? 'true' : 'false') + ')" class="htv-quick-chip rounded-lg bg-white/10 border border-white/20 font-bold text-white">⏰ Đồng hồ học bài</button>' +
+            '<button type="button" onclick="configureGithubRepoToken(); renderAiMessages(\'' + (target === 'drawer' ? 'drawer' : 'main') + '\');" class="htv-quick-chip rounded-lg ' + (htvGetStoredTrim(HTV_GITHUB_REPO_TOKEN_STORAGE) ? 'bg-emerald-600/80 border-emerald-400 text-white' : 'bg-amber-500/90 border-amber-300 text-slate-900') + ' border font-bold">' + (htvGetStoredTrim(HTV_GITHUB_REPO_TOKEN_STORAGE) ? '✅ GitHub Token' : '🔑 GitHub Token') + '</button>' +
           '</div>' +
         '</div>'
       )
@@ -2910,6 +2974,7 @@ async function sendMessageToGemini(text, target) {
   const systemInstruction = htvOneShotSystemOverride || buildSocraticSystemInstruction();
   htvOneShotSystemOverride = null;
   let lastErr = null;
+  const provErrors = [];
   let replied = false;
 
   try {
@@ -2926,16 +2991,18 @@ async function sendMessageToGemini(text, target) {
         break;
       }
       lastErr = pRes && pRes.error;
+      const errMsg = (lastErr && lastErr.message) ? String(lastErr.message) : 'Không phản hồi';
+      provErrors.push('- **' + prov.name + '**: ' + errMsg);
     }
 
     if (!replied) {
       const rawMsg = (lastErr && lastErr.message) ? lastErr.message : 'Không thể kết nối máy chủ.';
-      const isNetworkErr = rawMsg.toLowerCase().indexOf('failed to fetch') !== -1 || rawMsg.toLowerCase().indexOf('network') !== -1;
+      const isNetworkErr = provErrors.length <= 1 && (rawMsg.toLowerCase().indexOf('failed to fetch') !== -1 || rawMsg.toLowerCase().indexOf('network') !== -1);
       list[botIdx] = {
         role: 'bot',
         text: isNetworkErr
           ? 'Không kết nối được tới máy chủ AI (mạng bị ngắt hoặc quá chậm). Bạn kiểm tra Wi-Fi/4G, tắt VPN (nếu có) rồi thử gửi lại nhé!'
-          : 'Lỗi kết nối AI: ' + rawMsg
+          : 'Không gọi được các AI đang bật:\n' + provErrors.join('\n') + '\n\nMẹo: Nếu thấy **OpenRouter: User not found**, hãy kiểm tra hoặc dán lại OpenRouter API Key trong Menu Phụ Huynh.'
       };
     }
   } finally {
@@ -2983,6 +3050,7 @@ function initApp() {
   const codeEl = document.getElementById('task-family-code-input');
   if (codeEl && codeEl.parentElement) codeEl.parentElement.classList.add('hidden');
   setSyncStatus('Lưu trên máy này', false);
+  htvApplyResponsiveLayout();
   renderLearnView();
   switchTab('learn');
   if (window.lucide && typeof window.lucide.createIcons === 'function') {
