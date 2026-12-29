@@ -1,0 +1,2 @@
+- name: Generate app icons
+  run: npx @capacitor/assets generate --android
