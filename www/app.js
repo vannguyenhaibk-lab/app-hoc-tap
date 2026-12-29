@@ -2484,19 +2484,15 @@ function renderAiMessages(target) {
   const hasAny = providerCount > 0;
 
   const aiProfileHeader = htvGetActiveAiProfile();
-  let statusText = '🔑 Chưa có API Key';
+  let statusText = '🔑 Chưa cài đặt AI (chạm 5 lần để mở Phụ Huynh)';
   if (htvAiMode === 'parent') {
     statusText = '👨‍👩‍👧 Giao nhiệm vụ cho ' + htvEscapeHtml(aiProfileHeader.name) + ' (Lớp ' + aiProfileHeader.grade + ')';
   } else if (hasAny) {
     statusText = htvAiMode === 'code' ? '💻 Chế độ Lập trình' : '✅ Gia sư AI sẵn sàng';
   }
 
-  const keyButtons = hasAny
-    ? ''
-    : (
-        '<button type="button" onclick="configureGroqKey()" class="px-2 py-1 rounded-lg bg-white border border-slate-200 font-bold text-slate-700">+ Groq</button>' +
-        '<button type="button" onclick="configureGeminiKey()" class="px-2 py-1 rounded-lg bg-white border border-slate-200 font-bold text-slate-700">+ Gemini</button>'
-      );
+  // Ẩn hoàn toàn mọi nút cài đặt API Key (Groq, Gemini...) khỏi màn hình học/code; chỉ mở trong Menu Phụ Huynh
+  const keyButtons = '';
 
   const bannerCls = htvAiMode === 'parent'
     ? 'bg-amber-50 border-amber-300 text-amber-900'
@@ -2902,10 +2898,8 @@ async function sendMessageToGemini(text, target) {
   htvOneShotDomain = null;
   let providers = buildProviderList();
   if (!providers.length) {
-    showToast('Vui lòng nhập ít nhất 1 API Key trước nhé!');
-    configureGroqKey();
-    providers = buildProviderList();
-    if (!providers.length) return;
+    showToast('Chưa cài đặt API Key AI. Phụ huynh chạm 5 lần thanh tiêu đề và nhập mã PIN để cài nhé!');
+    return;
   }
 
   list.push({ role: 'user', text: clean });
