@@ -30,9 +30,9 @@ jobs:
             npm install
           else
             npm init -y
-            npm install @capacitor/core @capacitor/cli @capacitor/android
+            npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
           fi
-          npm install @capacitor-community/text-to-speech
+          npm install @capacitor-community/text-to-speech@6
           if [ ! -f capacitor.config.json ] && [ ! -f capacitor.config.ts ]; then
             npx cap init "Học Tập Việt" "com.hoctapviet.app" --web-dir www
           fi
