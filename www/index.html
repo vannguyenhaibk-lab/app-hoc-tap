@@ -4423,8 +4423,11 @@ async function initApp() {
     <button type="button" id="htv-live-mute-btn" onclick="htvToggleLiveMute()" class="hidden px-4 py-3 rounded-2xl bg-white/15 hover:bg-white/25 text-white font-bold text-xs flex items-center gap-1.5 transition">
       <span id="htv-live-mute-icon">🎤</span><span id="htv-live-mute-label">Mic bật</span>
     </button>
-    <button type="button" id="htv-live-interrupt-btn" onclick="htvInterruptLiveAudio()" class="hidden px-4 py-3 rounded-2xl bg-amber-400/90 hover:bg-amber-300 text-slate-900 font-bold text-xs transition">
+    <button type="button" id="htv-live-interrupt-btn" onclick="htvInterruptLiveAudio()" class="hidden px-3.5 py-3 rounded-2xl bg-amber-400/90 hover:bg-amber-300 text-slate-900 font-bold text-xs transition">
       ✋ Ngắt lời
+    </button>
+    <button type="button" id="htv-live-route-btn" onclick="htvRefreshLiveAudioRoute(true)" class="hidden px-3 py-3 rounded-2xl bg-white/15 hover:bg-white/25 text-white font-bold text-xs transition" title="Làm mới kết nối tai nghe / loa">
+      🎧
     </button>
     <button type="button" id="htv-live-call-btn" onclick="htvToggleLiveCall()" class="px-6 py-3.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm shadow-lg flex items-center gap-2 transition">
       <span id="htv-live-call-icon">📞</span><span id="htv-live-call-label">Bắt đầu gọi</span>
@@ -4543,6 +4546,8 @@ async function initApp() {
     if (callLabel) callLabel.textContent = running ? 'Kết thúc' : 'Bắt đầu gọi';
     if (muteBtn) muteBtn.classList.toggle('hidden', !running);
     if (intBtn) intBtn.classList.toggle('hidden', !running);
+    const routeBtn = el('htv-live-route-btn');
+    if (routeBtn) routeBtn.classList.toggle('hidden', !running);
     if (muteIcon) muteIcon.textContent = liveState.muted ? '🔇' : '🎤';
     if (muteLabel) muteLabel.textContent = liveState.muted ? 'Đã tắt mic' : 'Mic bật';
   }
@@ -4649,7 +4654,7 @@ async function initApp() {
     try {
       if (!liveState.playCtx) {
         const AC = window.AudioContext || window.webkitAudioContext;
-        liveState.playCtx = new AC({ sampleRate: 24000 });
+        liveState.playCtx = new AC();
         liveState.nextPlayTime = liveState.playCtx.currentTime;
       }
       if (liveState.playCtx.state === 'suspended') {
@@ -4757,6 +4762,48 @@ async function initApp() {
     } catch (e) {}
   }
 
+  let liveDeviceTimer = null;
+  let liveRefreshingAudio = false;
+
+  async function refreshLiveAudioRoute(showFeedback) {
+    if (!liveState.active || liveRefreshingAudio) return;
+    liveRefreshingAudio = true;
+    try {
+      stopMicCapture();
+      if (liveState.playCtx) {
+        if (liveState.playCtx.state === 'suspended') {
+          await liveState.playCtx.resume().catch(function () {});
+        }
+      } else {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        liveState.playCtx = new AC();
+        liveState.nextPlayTime = liveState.playCtx.currentTime;
+      }
+      await startMicCapture();
+      if (showFeedback && typeof showToast === 'function') {
+        showToast('Đã kết nối lại tai nghe / micro!');
+      }
+    } catch (e) {
+      if (showFeedback && typeof showToast === 'function') {
+        showToast('Chưa đổi được đường âm thanh, thử tắt/bật tai nghe nhé.');
+      }
+    } finally {
+      liveRefreshingAudio = false;
+    }
+  }
+
+  window.htvRefreshLiveAudioRoute = refreshLiveAudioRoute;
+
+  if (navigator.mediaDevices && typeof navigator.mediaDevices.addEventListener === 'function') {
+    navigator.mediaDevices.addEventListener('devicechange', function () {
+      if (!liveState.active) return;
+      clearTimeout(liveDeviceTimer);
+      liveDeviceTimer = setTimeout(function () {
+        refreshLiveAudioRoute(true);
+      }, 900);
+    });
+  }
+
   document.addEventListener('visibilitychange', function () {
     if (!liveState.active) return;
     if (liveState.playCtx && liveState.playCtx.state === 'suspended') {
@@ -4780,6 +4827,16 @@ async function initApp() {
       }
     });
     liveState.micStream = stream;
+    stream.getAudioTracks().forEach(function (track) {
+      track.onended = function () {
+        if (liveState.active && !liveRefreshingAudio) {
+          clearTimeout(liveDeviceTimer);
+          liveDeviceTimer = setTimeout(function () {
+            refreshLiveAudioRoute(false);
+          }, 700);
+        }
+      };
+    });
     const AC = window.AudioContext || window.webkitAudioContext;
     const ctx = new AC();
     liveState.captureCtx = ctx;
@@ -4889,7 +4946,7 @@ async function initApp() {
     // Warm up playback AudioContext inside tap gesture (required by Android WebView)
     try {
       const AC = window.AudioContext || window.webkitAudioContext;
-      liveState.playCtx = new AC({ sampleRate: 24000 });
+      liveState.playCtx = new AC();
       liveState.nextPlayTime = liveState.playCtx.currentTime;
       if (liveState.playCtx.state === 'suspended') liveState.playCtx.resume().catch(function () {});
     } catch (e) {}
