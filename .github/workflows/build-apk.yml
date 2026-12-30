@@ -32,7 +32,7 @@ jobs:
             npm init -y
             npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
           fi
-          npm install @capacitor-community/text-to-speech@5.1.0
+          npm install @capacitor-community/text-to-speech@5.1.0 @capacitor-community/keep-awake@5.0.1 @capawesome-team/capacitor-android-foreground-service@6.2.0
           if [ ! -f capacitor.config.json ] && [ ! -f capacitor.config.ts ]; then
             npx cap init "Học Tập Việt" "com.hoctapviet.app" --web-dir www
           fi
@@ -52,11 +52,23 @@ jobs:
             echo "Không tìm thấy assets/icon.png, bỏ qua bước tạo icon."
           fi
 
-      - name: Add microphone permissions to AndroidManifest
+      - name: Add microphone & background call permissions to AndroidManifest
         run: |
           MANIFEST="android/app/src/main/AndroidManifest.xml"
-          if ! grep -q "android.permission.RECORD_AUDIO" "$MANIFEST"; then
-            sed -i 's|</manifest>|    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />\n</manifest>|' "$MANIFEST"
+          for PERM in \
+            "android.permission.RECORD_AUDIO" \
+            "android.permission.MODIFY_AUDIO_SETTINGS" \
+            "android.permission.WAKE_LOCK" \
+            "android.permission.FOREGROUND_SERVICE" \
+            "android.permission.FOREGROUND_SERVICE_MICROPHONE" \
+            "android.permission.POST_NOTIFICATIONS"
+          do
+            if ! grep -q "$PERM" "$MANIFEST"; then
+              sed -i "s|</manifest>|    <uses-permission android:name=\"$PERM\" />\n</manifest>|" "$MANIFEST"
+            fi
+          done
+          if ! grep -q "AndroidForegroundService" "$MANIFEST"; then
+            sed -i 's|</application>|        <receiver android:name="io.capawesome.capacitorjs.plugins.foregroundservice.NotificationActionBroadcastReceiver" />\n        <service android:name="io.capawesome.capacitorjs.plugins.foregroundservice.AndroidForegroundService" android:foregroundServiceType="microphone" />\n    </application>|' "$MANIFEST"
           fi
           npx cap sync android
 
