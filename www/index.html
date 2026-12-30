@@ -347,7 +347,7 @@ body{font-family:'Inter',sans-serif}
         <div class="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center"><i data-lucide="bot" class="w-5 h-5"></i></div>
         <div><h3 class="font-bold text-sm">Gia sư AI</h3><p class="text-[11px] text-indigo-100">Gợi ý tư duy, không giải hộ</p></div>
       </div>
-      <button onclick="closeAiDrawer()" class="p-2 rounded-lg hover:bg-white/20"><i data-lucide="x" class="w-5 h-5"></i></button>
+      <div class="flex items-center gap-1.5"><button type="button" onclick="htvOpenLiveTutor()" class="px-2.5 py-1.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-900 font-extrabold text-xs flex items-center gap-1 shadow-sm transition" title="Nói chuyện trực tiếp với Gia sư AI"><span>📞</span><span>Nói chuyện</span></button><button onclick="closeAiDrawer()" class="p-2 rounded-lg hover:bg-white/20"><i data-lucide="x" class="w-5 h-5"></i></button></div>
     </div>
     <div id="ai-messages-drawer" class="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50"></div>
     <div class="px-3 pt-2 pb-1 bg-white border-t border-slate-100 flex gap-1.5 overflow-x-auto no-scrollbar">
@@ -2416,7 +2416,18 @@ function htvCleanTextForSpeech(raw) {
   t = t.replace(/\|/g, ', ');
   t = t.replace(/-{3,}/g, ' ');
   t = t.replace(/[\n\r]+/g, '. ');
+  try { t = t.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, ' '); } catch (_) {}
   return t.replace(/\s{2,}/g, ' ').trim();
+}
+
+function htvDetectSpeechLang(text) {
+  const s = String(text || '');
+  const viChars = s.match(/[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/gi);
+  if (!viChars || viChars.length < 3) {
+    const engWords = s.match(/\b[a-zA-Z]{2,}\b/g);
+    if (engWords && engWords.length >= 4) return 'en-US';
+  }
+  return 'vi-VN';
 }
 
 function htvSplitTextForTts(text, maxLen) {
@@ -2439,9 +2450,10 @@ function htvSplitTextForTts(text, maxLen) {
   return chunks;
 }
 
-function htvSpeakViaAudioFallback(clean) {
+function htvSpeakViaAudioFallback(clean, lang) {
   const chunks = htvSplitTextForTts(clean, 170);
   if (!chunks.length) return;
+  const tl = String(lang || 'vi-VN').toLowerCase().indexOf('en') === 0 ? 'en' : 'vi';
   htvAudioQueueCancel = false;
 
   const playNext = function (idx) {
@@ -2449,7 +2461,7 @@ function htvSpeakViaAudioFallback(clean) {
       htvCurrentAudio = null;
       return;
     }
-    const url = 'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=vi&q=' + encodeURIComponent(chunks[idx]);
+    const url = 'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=' + tl + '&q=' + encodeURIComponent(chunks[idx]);
     const audio = new Audio();
     audio.referrerPolicy = 'no-referrer';
     audio.preload = 'auto';
@@ -2467,9 +2479,10 @@ function htvSpeakViaAudioFallback(clean) {
 
     const p = audio.play();
     if (p && typeof p.catch === 'function') {
-      p.catch(function () {
+      p.catch(function (err) {
         if (htvCurrentAudio === audio) htvCurrentAudio = null;
-        showToast('Chạm lại nút 🔊 Nghe lại để phát âm thanh nhé!');
+        const reason = (err && (err.name || err.message)) ? (' (' + (err.name || err.message) + ')') : '';
+        showToast('Không phát được âm thanh' + reason + '. Kiểm tra mạng, âm lượng Media hoặc cài plugin TTS cho APK.');
       });
     }
   };
@@ -2480,13 +2493,15 @@ function htvSpeakViaAudioFallback(clean) {
 function htvSpeakText(text) {
   const clean = htvCleanTextForSpeech(text);
   if (!clean) return;
+  const lang = htvDetectSpeechLang(clean);
+  const langPrefix = lang.slice(0, 2);
   htvStopSpeaking();
 
-  // 1) Ưu tiên plugin gốc Capacitor TextToSpeech nếu APK có tích hợp (đọc offline)
+  // 1) Ưu tiên plugin gốc Capacitor TextToSpeech nếu APK có tích hợp (đọc offline cực mượt)
   const capTts = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.TextToSpeech;
   if (capTts && typeof capTts.speak === 'function') {
-    capTts.speak({ text: clean, lang: 'vi-VN', rate: 0.96, pitch: 1.0, volume: 1.0 })
-      .catch(function () { htvSpeakViaAudioFallback(clean); });
+    capTts.speak({ text: clean, lang: lang, rate: lang === 'en-US' ? 0.92 : 0.96, pitch: 1.0, volume: 1.0 })
+      .catch(function () { htvSpeakViaAudioFallback(clean, lang); });
     return;
   }
 
@@ -2498,19 +2513,19 @@ function htvSpeakText(text) {
       spoken = true;
       try {
         const utter = new SpeechSynthesisUtterance(clean);
-        utter.lang = 'vi-VN';
-        utter.rate = 0.96;
+        utter.lang = lang;
+        utter.rate = lang === 'en-US' ? 0.92 : 0.96;
         utter.pitch = 1.02;
         const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
-        const viVoice = voices.find(function (v) { return v.lang && v.lang.toLowerCase().indexOf('vi') === 0; });
-        if (viVoice) utter.voice = viVoice;
+        const matchedVoice = voices.find(function (v) { return v.lang && v.lang.toLowerCase().indexOf(langPrefix) === 0; });
+        if (matchedVoice) utter.voice = matchedVoice;
         utter.onerror = function () {
-          htvSpeakViaAudioFallback(clean);
+          htvSpeakViaAudioFallback(clean, lang);
         };
         window.speechSynthesis.cancel();
         window.speechSynthesis.speak(utter);
       } catch (_) {
-        htvSpeakViaAudioFallback(clean);
+        htvSpeakViaAudioFallback(clean, lang);
       }
     };
 
@@ -2527,7 +2542,7 @@ function htvSpeakText(text) {
   }
 
   // 3) Dự phòng cho Android WebView (khi window.speechSynthesis không tồn tại)
-  htvSpeakViaAudioFallback(clean);
+  htvSpeakViaAudioFallback(clean, lang);
 }
 
 function htvSpeakMessageByIndex(target, idx) {
@@ -3566,6 +3581,7 @@ function openAiDrawer() {
 }
 
 function closeAiDrawer() {
+  if (typeof htvCloseLiveTutor === 'function') htvCloseLiveTutor();
   const d = document.getElementById('ai-drawer');
   if (d) d.classList.add('hidden');
 }
@@ -4347,5 +4363,642 @@ async function initApp() {
     }
   });
 </script>
+
+<!-- GEMINI LIVE API — ĐÀM THOẠI TRỰC TIẾP THỜI GIAN THỰC -->
+<style>
+  @keyframes htvLivePulse {
+    0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(99, 102, 241, 0.55); }
+    50% { transform: scale(1.06); box-shadow: 0 0 0 22px rgba(99, 102, 241, 0); }
+  }
+  @keyframes htvLiveListen {
+    0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(52, 211, 153, 0.6); }
+    50% { transform: scale(1.08); box-shadow: 0 0 0 26px rgba(52, 211, 153, 0); }
+  }
+  @keyframes htvLiveSpeak {
+    0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(244, 114, 182, 0.6); }
+    50% { transform: scale(1.1); box-shadow: 0 0 0 28px rgba(244, 114, 182, 0); }
+  }
+  #htv-live-orb.is-connecting { animation: htvLivePulse 1.4s ease-in-out infinite; background: linear-gradient(135deg,#f59e0b,#f97316); }
+  #htv-live-orb.is-listening { animation: htvLiveListen 1.5s ease-in-out infinite; background: linear-gradient(135deg,#10b981,#06b6d4); }
+  #htv-live-orb.is-speaking { animation: htvLiveSpeak 0.9s ease-in-out infinite; background: linear-gradient(135deg,#ec4899,#6366f1); }
+  #htv-live-orb.is-muted { background: linear-gradient(135deg,#475569,#334155); }
+  #htv-live-orb.is-error { background: linear-gradient(135deg,#ef4444,#b91c1c); }
+</style>
+
+<div id="htv-live-overlay" class="fixed inset-0 z-50 hidden flex-col bg-gradient-to-b from-slate-950 via-indigo-950 to-slate-950 text-white select-none">
+  <!-- Top Bar -->
+  <div class="px-4 pt-5 pb-3 flex items-center justify-between border-b border-white/10">
+    <div class="flex items-center gap-2.5 min-w-0">
+      <div id="htv-live-avatar" class="w-10 h-10 rounded-2xl bg-white/10 flex items-center justify-center text-xl shrink-0">🚀</div>
+      <div class="min-w-0">
+        <div id="htv-live-title" class="font-extrabold text-sm truncate">Gia sư AI Trực Tiếp</div>
+        <div id="htv-live-subtitle" class="text-[11px] text-indigo-200 truncate">Gemini Live · Đàm thoại thời gian thực</div>
+      </div>
+    </div>
+    <button type="button" onclick="htvCloseLiveTutor()" class="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-sm font-bold" aria-label="Đóng">✕</button>
+  </div>
+
+  <!-- Voice Picker -->
+  <div class="px-4 pt-3 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+    <span class="text-[11px] text-indigo-300 font-semibold shrink-0 mr-1">Giọng:</span>
+    <div id="htv-live-voices" class="flex items-center gap-1.5"></div>
+  </div>
+
+  <!-- Center Orb + Status -->
+  <div class="flex-1 flex flex-col items-center justify-center px-6 text-center">
+    <div id="htv-live-orb" class="w-36 h-36 rounded-full flex items-center justify-center text-5xl shadow-2xl transition-transform duration-100 bg-indigo-600 mb-6">
+      <span id="htv-live-orb-icon">🎙️</span>
+    </div>
+    <div id="htv-live-status" class="text-lg font-extrabold tracking-tight">Sẵn sàng trò chuyện!</div>
+    <div id="htv-live-hint" class="text-xs text-indigo-200 mt-1.5 max-w-xs leading-relaxed">Bấm <b>Bắt đầu gọi</b> để nói chuyện trực tiếp với Gia sư AI.</div>
+
+    <!-- Live Transcript -->
+    <div id="htv-live-transcript" class="mt-6 w-full max-w-sm bg-white/10 backdrop-blur rounded-2xl p-3.5 text-left space-y-2 max-h-44 overflow-y-auto border border-white/10">
+      <div class="text-[11px] text-indigo-200/80 italic text-center">Phụ đề cuộc trò chuyện sẽ hiện ở đây...</div>
+    </div>
+  </div>
+
+  <!-- Bottom Controls -->
+  <div class="px-5 pb-8 pt-4 border-t border-white/10 flex items-center justify-center gap-3">
+    <button type="button" id="htv-live-mute-btn" onclick="htvToggleLiveMute()" class="hidden px-4 py-3 rounded-2xl bg-white/15 hover:bg-white/25 text-white font-bold text-xs flex items-center gap-1.5 transition">
+      <span id="htv-live-mute-icon">🎤</span><span id="htv-live-mute-label">Mic bật</span>
+    </button>
+    <button type="button" id="htv-live-interrupt-btn" onclick="htvInterruptLiveAudio()" class="hidden px-4 py-3 rounded-2xl bg-amber-400/90 hover:bg-amber-300 text-slate-900 font-bold text-xs transition">
+      ✋ Ngắt lời
+    </button>
+    <button type="button" id="htv-live-call-btn" onclick="htvToggleLiveCall()" class="px-6 py-3.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm shadow-lg flex items-center gap-2 transition">
+      <span id="htv-live-call-icon">📞</span><span id="htv-live-call-label">Bắt đầu gọi</span>
+    </button>
+  </div>
+</div>
+
+<script>
+(function () {
+  const HTV_LIVE_VOICE_STORAGE = 'HTV_GEMINI_LIVE_VOICE';
+  const HTV_LIVE_MODEL = 'models/gemini-live-1';
+  const HTV_LIVE_WS_BASE = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
+  const HTV_LIVE_VOICES = [
+    { id: 'Fola', label: 'Fola' },
+    { id: 'Aoede', label: 'Aoede' },
+    { id: 'Kore', label: 'Kore' },
+    { id: 'Puck', label: 'Puck' },
+    { id: 'Charon', label: 'Charon' },
+    { id: 'Fenrir', label: 'Fenrir' }
+  ];
+
+  const liveState = {
+    ws: null,
+    active: false,
+    connecting: false,
+    muted: false,
+    setupDone: false,
+    micStream: null,
+    captureCtx: null,
+    captureSource: null,
+    captureProc: null,
+    playCtx: null,
+    nextPlayTime: 0,
+    activeSources: [],
+    speaking: false,
+    userLine: '',
+    modelLine: '',
+    logs: [],
+    voice: (function () {
+      try { return localStorage.getItem(HTV_LIVE_VOICE_STORAGE) || 'Fola'; } catch (e) { return 'Fola'; }
+    })()
+  };
+
+  function el(id) { return document.getElementById(id); }
+
+  function renderVoices() {
+    const host = el('htv-live-voices');
+    if (!host) return;
+    host.innerHTML = HTV_LIVE_VOICES.map(function (v) {
+      const active = v.id === liveState.voice;
+      return '<button type="button" onclick="htvSetLiveVoice(\'' + v.id + '\')" class="shrink-0 px-2.5 py-1 rounded-full text-[11px] font-bold border transition ' +
+        (active ? 'bg-indigo-500 border-indigo-300 text-white' : 'bg-white/10 border-white/15 text-indigo-100 hover:bg-white/20') + '">' +
+        v.label + '</button>';
+    }).join('');
+  }
+
+  function setStatus(mode, title, hint, icon) {
+    const orb = el('htv-live-orb');
+    const st = el('htv-live-status');
+    const h = el('htv-live-hint');
+    const ic = el('htv-live-orb-icon');
+    if (orb) {
+      orb.classList.remove('is-connecting', 'is-listening', 'is-speaking', 'is-muted', 'is-error');
+      if (mode) orb.classList.add('is-' + mode);
+      if (mode !== 'listening' && mode !== 'speaking') orb.style.transform = '';
+    }
+    if (st && title !== undefined) st.textContent = title;
+    if (h && hint !== undefined) h.innerHTML = hint;
+    if (ic && icon !== undefined) ic.textContent = icon;
+  }
+
+  function renderTranscript() {
+    const box = el('htv-live-transcript');
+    if (!box) return;
+    const rows = liveState.logs.slice(-6).map(function (item) {
+      const isUser = item.role === 'user';
+      return '<div class="text-xs leading-relaxed">' +
+        '<span class="font-bold ' + (isUser ? 'text-emerald-300' : 'text-pink-300') + '">' +
+        (isUser ? 'Bé: ' : 'Gia sư: ') + '</span>' +
+        '<span class="text-white/95">' + escapeHtml(item.text) + '</span></div>';
+    });
+    if (liveState.userLine) {
+      rows.push('<div class="text-xs leading-relaxed"><span class="font-bold text-emerald-300">Bé: </span><span class="text-white/90">' + escapeHtml(liveState.userLine) + '</span></div>');
+    }
+    if (liveState.modelLine) {
+      rows.push('<div class="text-xs leading-relaxed"><span class="font-bold text-pink-300">Gia sư: </span><span class="text-white/95">' + escapeHtml(liveState.modelLine) + '</span></div>');
+    }
+    box.innerHTML = rows.length
+      ? rows.join('')
+      : '<div class="text-[11px] text-indigo-200/80 italic text-center">Phụ đề cuộc trò chuyện sẽ hiện ở đây...</div>';
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function escapeHtml(s) {
+    return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function updateButtons() {
+    const callBtn = el('htv-live-call-btn');
+    const callIcon = el('htv-live-call-icon');
+    const callLabel = el('htv-live-call-label');
+    const muteBtn = el('htv-live-mute-btn');
+    const intBtn = el('htv-live-interrupt-btn');
+    const muteIcon = el('htv-live-mute-icon');
+    const muteLabel = el('htv-live-mute-label');
+
+    const running = liveState.active || liveState.connecting;
+    if (callBtn) {
+      callBtn.className = running
+        ? 'px-6 py-3.5 rounded-2xl bg-rose-500 hover:bg-rose-400 text-white font-extrabold text-sm shadow-lg flex items-center gap-2 transition'
+        : 'px-6 py-3.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm shadow-lg flex items-center gap-2 transition';
+    }
+    if (callIcon) callIcon.textContent = running ? '📴' : '📞';
+    if (callLabel) callLabel.textContent = running ? 'Kết thúc' : 'Bắt đầu gọi';
+    if (muteBtn) muteBtn.classList.toggle('hidden', !running);
+    if (intBtn) intBtn.classList.toggle('hidden', !running);
+    if (muteIcon) muteIcon.textContent = liveState.muted ? '🔇' : '🎤';
+    if (muteLabel) muteLabel.textContent = liveState.muted ? 'Đã tắt mic' : 'Mic bật';
+  }
+
+  function getKidAndSubject() {
+    const st = window.state || {};
+    const kid = (st.kids || []).find(function (k) { return k.id === st.activeKidId; }) || { name: 'Bé', grade: 3, avatar: '🚀' };
+    let subjectLabel = 'Chung';
+    try {
+      if (typeof htvGetActiveAiSubject === 'function') {
+        const s = htvGetActiveAiSubject(kid.grade || 3);
+        if (s && s.label) subjectLabel = s.label;
+      }
+    } catch (e) {}
+    return {
+      name: kid.name || 'Bé',
+      grade: Number(kid.grade || 3),
+      avatar: kid.avatar || '🚀',
+      subject: subjectLabel
+    };
+  }
+
+  function buildSystemInstruction(info) {
+    const isEnglish = /tiếng anh|english/i.test(info.subject);
+    const tone = info.grade <= 4
+      ? 'Xưng "cô/thầy" hoặc "gia sư", gọi bé là "' + info.name + '" (học sinh lớp ' + info.grade + '). Giọng ấm áp, vui tươi, dễ hiểu, câu thật ngắn.'
+      : 'Xưng "gia sư" hoặc "mình", gọi em là "' + info.name + '" (học sinh lớp ' + info.grade + '). Giọng thân thiện, khích lệ, tôn trọng, ngắn gọn.';
+    if (isEnglish) {
+      return 'Bạn là Gia sư AI luyện nói tiếng Anh trực tiếp cho học sinh Việt Nam. ' + tone +
+        ' Chủ đề/môn hiện tại: Tiếng Anh. Khi luyện hội thoại, hãy nói tiếng Anh đơn giản, chậm rãi, tự nhiên (1-2 câu mỗi lượt), rồi khuyến khích bé nói lại hoặc trả lời. Nếu bé bí từ, gợi ý ngắn bằng tiếng Việt. Tuyệt đối không nói dài dòng, không dùng ký hiệu markdown hay emoji.';
+    }
+    return 'Bạn là Gia sư AI Socratic đang trò chuyện trực tiếp bằng giọng nói với học sinh Việt Nam. ' + tone +
+      ' Môn học hiện tại: ' + info.subject + '. ' +
+      'Luật vàng: chỉ nói 1-3 câu ngắn mỗi lượt, tự nhiên như người thật đang nói chuyện; gợi ý tư duy từng bước và đặt câu hỏi nhỏ để bé tự suy nghĩ, KHÔNG giải hộ đáp án ngay. Không dùng ký hiệu markdown, không dùng công thức LaTeX phức tạp, không đọc emoji.';
+  }
+
+  function arrayBufferToBase64(buf) {
+    const bytes = new Uint8Array(buf);
+    let binary = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+    }
+    return btoa(binary);
+  }
+
+  function base64ToInt16(b64) {
+    const binary = atob(b64);
+    const len = binary.length;
+    const bytes = new Uint8Array(len);
+    for (let i = 0; i < len; i++) bytes[i] = binary.charCodeAt(i);
+    return new Int16Array(bytes.buffer);
+  }
+
+  function downsampleTo16k(float32Buffer, inputRate) {
+    if (inputRate === 16000) {
+      const out = new Int16Array(float32Buffer.length);
+      for (let i = 0; i < float32Buffer.length; i++) {
+        const s = Math.max(-1, Math.min(1, float32Buffer[i]));
+        out[i] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+      }
+      return out;
+    }
+    const ratio = inputRate / 16000;
+    const newLen = Math.round(float32Buffer.length / ratio);
+    const out = new Int16Array(newLen);
+    let offsetResult = 0;
+    let offsetBuffer = 0;
+    while (offsetResult < newLen) {
+      const nextOffsetBuffer = Math.round((offsetResult + 1) * ratio);
+      let accum = 0;
+      let count = 0;
+      for (let i = offsetBuffer; i < nextOffsetBuffer && i < float32Buffer.length; i++) {
+        accum += float32Buffer[i];
+        count++;
+      }
+      const s = count > 0 ? Math.max(-1, Math.min(1, accum / count)) : 0;
+      out[offsetResult] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+      offsetResult++;
+      offsetBuffer = nextOffsetBuffer;
+    }
+    return out;
+  }
+
+  function clearPlaybackQueue() {
+    liveState.activeSources.forEach(function (src) {
+      try { src.stop(); } catch (e) {}
+    });
+    liveState.activeSources = [];
+    liveState.speaking = false;
+    if (liveState.playCtx) {
+      liveState.nextPlayTime = liveState.playCtx.currentTime;
+    }
+  }
+
+  function playPcm24k(b64) {
+    try {
+      if (!liveState.playCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        liveState.playCtx = new AC({ sampleRate: 24000 });
+        liveState.nextPlayTime = liveState.playCtx.currentTime;
+      }
+      if (liveState.playCtx.state === 'suspended') {
+        liveState.playCtx.resume().catch(function () {});
+      }
+      const int16 = base64ToInt16(b64);
+      const float32 = new Float32Array(int16.length);
+      for (let i = 0; i < int16.length; i++) float32[i] = int16[i] / 32768.0;
+
+      const audioBuf = liveState.playCtx.createBuffer(1, float32.length, 24000);
+      audioBuf.copyToChannel(float32, 0);
+
+      const src = liveState.playCtx.createBufferSource();
+      src.buffer = audioBuf;
+      src.connect(liveState.playCtx.destination);
+
+      const now = liveState.playCtx.currentTime;
+      if (liveState.nextPlayTime < now) liveState.nextPlayTime = now + 0.03;
+      src.start(liveState.nextPlayTime);
+      liveState.nextPlayTime += audioBuf.duration;
+
+      liveState.activeSources.push(src);
+      liveState.speaking = true;
+      setStatus('speaking', 'Gia sư đang trả lời...', 'Bé cứ nói chen ngang hoặc bấm <b>✋ Ngắt lời</b> nếu muốn.', '🗣️');
+
+      src.onended = function () {
+        const idx = liveState.activeSources.indexOf(src);
+        if (idx >= 0) liveState.activeSources.splice(idx, 1);
+        if (liveState.activeSources.length === 0 && liveState.active) {
+          liveState.speaking = false;
+          if (liveState.muted) {
+            setStatus('muted', 'Đã tắt mic', 'Bấm <b>Đã tắt mic</b> để bật lại mic nói tiếp.', '🔇');
+          } else {
+            setStatus('listening', 'Đang nghe bé nói...', 'Bé cứ nói tự nhiên nhé, gia sư đang nghe!', '🎙️');
+          }
+        }
+      };
+    } catch (e) {
+      console.warn('Live playback error:', e);
+    }
+  }
+
+  async function startMicCapture() {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        channelCount: 1,
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true
+      }
+    });
+    liveState.micStream = stream;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    const ctx = new AC();
+    liveState.captureCtx = ctx;
+    if (ctx.state === 'suspended') await ctx.resume().catch(function () {});
+
+    const source = ctx.createMediaStreamSource(stream);
+    const proc = ctx.createScriptProcessor(4096, 1, 1);
+    liveState.captureSource = source;
+    liveState.captureProc = proc;
+
+    proc.onaudioprocess = function (e) {
+      if (!liveState.active || !liveState.setupDone || liveState.muted) return;
+      if (!liveState.ws || liveState.ws.readyState !== 1) return;
+      const input = e.inputBuffer.getChannelData(0);
+
+      // Pulse orb subtly with voice volume when listening
+      if (!liveState.speaking) {
+        let sum = 0;
+        for (let i = 0; i < input.length; i += 8) sum += input[i] * input[i];
+        const rms = Math.sqrt(sum / Math.max(1, input.length / 8));
+        const orb = el('htv-live-orb');
+        if (orb) {
+          const scale = 1 + Math.min(0.24, rms * 2.2);
+          orb.style.transform = 'scale(' + scale.toFixed(3) + ')';
+        }
+      }
+
+      const pcm16 = downsampleTo16k(input, ctx.sampleRate);
+      const b64 = arrayBufferToBase64(pcm16.buffer);
+      try {
+        liveState.ws.send(JSON.stringify({
+          realtimeInput: {
+            audio: {
+              data: b64,
+              mimeType: 'audio/pcm;rate=16000'
+            }
+          }
+        }));
+      } catch (err) {}
+    };
+
+    source.connect(proc);
+    proc.connect(ctx.destination);
+  }
+
+  function stopMicCapture() {
+    try { if (liveState.captureProc) { liveState.captureProc.disconnect(); liveState.captureProc.onaudioprocess = null; } } catch (e) {}
+    try { if (liveState.captureSource) liveState.captureSource.disconnect(); } catch (e) {}
+    try { if (liveState.captureCtx) liveState.captureCtx.close(); } catch (e) {}
+    if (liveState.micStream) {
+      liveState.micStream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) {} });
+    }
+    liveState.captureProc = null;
+    liveState.captureSource = null;
+    liveState.captureCtx = null;
+    liveState.micStream = null;
+  }
+
+  function stopLiveSession(keepStatus) {
+    liveState.active = false;
+    liveState.connecting = false;
+    liveState.setupDone = false;
+    liveState.muted = false;
+    stopMicCapture();
+    clearPlaybackQueue();
+    if (liveState.ws) {
+      try { liveState.ws.onclose = null; liveState.ws.onerror = null; liveState.ws.onmessage = null; liveState.ws.close(); } catch (e) {}
+      liveState.ws = null;
+    }
+    if (liveState.playCtx) {
+      try { liveState.playCtx.close(); } catch (e) {}
+      liveState.playCtx = null;
+      liveState.nextPlayTime = 0;
+    }
+    if (!keepStatus) {
+      setStatus('', 'Đã kết thúc cuộc gọi', 'Bấm <b>Bắt đầu gọi</b> nếu bé muốn trò chuyện tiếp nhé!', '🎙️');
+    }
+    updateButtons();
+  }
+
+  async function startLiveSession() {
+    if (typeof htvStopSpeaking === 'function') htvStopSpeaking();
+    const apiKey = typeof getGeminiApiKey === 'function' ? getGeminiApiKey() : '';
+    if (!apiKey) {
+      setStatus('error', 'Chưa có Gemini API key', 'Chạm 5 lần vào tiêu đề <b>Học Tập Việt</b> → nhập mã PIN để dán Gemini key trước nhé.', '🔑');
+      if (typeof showToast === 'function') showToast('Cần nhập Gemini API key để gọi Gia sư AI Live!');
+      return;
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setStatus('error', 'Không mở được micro', 'Thiết bị hoặc trình duyệt này chưa hỗ trợ ghi âm trực tiếp.', '⚠️');
+      return;
+    }
+
+    stopLiveSession(true);
+    liveState.connecting = true;
+    liveState.logs = [];
+    liveState.userLine = '';
+    liveState.modelLine = '';
+    renderTranscript();
+    updateButtons();
+    setStatus('connecting', 'Đang kết nối...', 'Đang bật micro và kết nối tới Gemini Live.', '⏳');
+
+    // Warm up playback AudioContext inside tap gesture (required by Android WebView)
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      liveState.playCtx = new AC({ sampleRate: 24000 });
+      liveState.nextPlayTime = liveState.playCtx.currentTime;
+      if (liveState.playCtx.state === 'suspended') liveState.playCtx.resume().catch(function () {});
+    } catch (e) {}
+
+    try {
+      await startMicCapture();
+    } catch (err) {
+      stopLiveSession(true);
+      setStatus('error', 'Chưa được cấp quyền micro', 'Hãy cho phép app quyền <b>Micro</b> trong Cài đặt điện thoại rồi thử lại nhé.', '🎤');
+      return;
+    }
+
+    const info = getKidAndSubject();
+    const wsUrl = HTV_LIVE_WS_BASE + '?key=' + encodeURIComponent(apiKey);
+    let ws;
+    try {
+      ws = new WebSocket(wsUrl);
+    } catch (err) {
+      stopLiveSession(true);
+      setStatus('error', 'Lỗi kết nối WebSocket', escapeHtml(err && err.message ? err.message : err), '⚠️');
+      return;
+    }
+    liveState.ws = ws;
+
+    ws.onopen = function () {
+      liveState.active = true;
+      liveState.connecting = false;
+      updateButtons();
+      const setupMsg = {
+        setup: {
+          model: HTV_LIVE_MODEL,
+          generationConfig: {
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName: liveState.voice }
+              }
+            }
+          },
+          systemInstruction: {
+            parts: [{ text: buildSystemInstruction(info) }]
+          },
+          inputAudioTranscription: {},
+          outputAudioTranscription: {}
+        }
+      };
+      try {
+        ws.send(JSON.stringify(setupMsg));
+      } catch (e) {
+        stopLiveSession(true);
+        setStatus('error', 'Không gửi được cấu hình', 'Vui lòng thử bấm Bắt đầu gọi lại.', '⚠️');
+      }
+    };
+
+    ws.onmessage = async function (event) {
+      try {
+        const raw = typeof event.data === 'string' ? event.data : await event.data.text();
+        const msg = JSON.parse(raw);
+
+        if (msg.setupComplete) {
+          liveState.setupDone = true;
+          setStatus('listening', 'Đang nghe bé nói...', 'Chào <b>' + escapeHtml(info.name) + '</b>! Con cứ nói câu đầu tiên nhé.', '🎙️');
+          return;
+        }
+
+        const sc = msg.serverContent;
+        if (!sc) return;
+
+        if (sc.interrupted) {
+          clearPlaybackQueue();
+          if (liveState.modelLine) {
+            liveState.logs.push({ role: 'model', text: liveState.modelLine.trim() });
+            liveState.modelLine = '';
+            renderTranscript();
+          }
+          setStatus('listening', 'Đang nghe bé nói...', 'Gia sư đã nghe bé ngắt lời, mời bé nói tiếp!', '🎙️');
+          return;
+        }
+
+        if (sc.inputTranscription && sc.inputTranscription.text) {
+          liveState.userLine += sc.inputTranscription.text;
+          renderTranscript();
+        }
+        if (sc.outputTranscription && sc.outputTranscription.text) {
+          if (liveState.userLine) {
+            liveState.logs.push({ role: 'user', text: liveState.userLine.trim() });
+            liveState.userLine = '';
+          }
+          liveState.modelLine += sc.outputTranscription.text;
+          renderTranscript();
+        }
+
+        if (sc.modelTurn && Array.isArray(sc.modelTurn.parts)) {
+          sc.modelTurn.parts.forEach(function (part) {
+            if (part.inlineData && part.inlineData.data && String(part.inlineData.mimeType || '').indexOf('audio/pcm') === 0) {
+              playPcm24k(part.inlineData.data);
+            }
+          });
+        }
+
+        if (sc.turnComplete) {
+          if (liveState.userLine) {
+            liveState.logs.push({ role: 'user', text: liveState.userLine.trim() });
+            liveState.userLine = '';
+          }
+          if (liveState.modelLine) {
+            liveState.logs.push({ role: 'model', text: liveState.modelLine.trim() });
+            liveState.modelLine = '';
+          }
+          renderTranscript();
+        }
+      } catch (e) {
+        console.warn('Live message parse error:', e);
+      }
+    };
+
+    ws.onerror = function () {
+      stopLiveSession(true);
+      setStatus('error', 'Không kết nối được Gemini Live', 'Kiểm tra mạng Internet, Gemini API key hoặc thử đổi giọng rồi gọi lại nhé.', '⚠️');
+    };
+
+    ws.onclose = function (ev) {
+      if (!liveState.active && !liveState.connecting) return;
+      const reason = ev && ev.reason ? String(ev.reason) : '';
+      const code = ev && ev.code ? ' (mã ' + ev.code + ')' : '';
+      stopLiveSession(true);
+      if (reason || (ev && ev.code && ev.code !== 1000)) {
+        setStatus('error', 'Cuộc gọi đã ngắt' + code, escapeHtml(reason || 'Kết nối đã đóng hoặc hết thời gian chờ 120 giây. Bấm Bắt đầu gọi để kết nối lại.'), '📡');
+      } else {
+        setStatus('', 'Đã kết thúc cuộc gọi', 'Bấm <b>Bắt đầu gọi</b> nếu bé muốn trò chuyện tiếp nhé!', '🎙️');
+      }
+    };
+  }
+
+  window.htvOpenLiveTutor = function () {
+    const ov = el('htv-live-overlay');
+    if (!ov) return;
+    const info = getKidAndSubject();
+    if (el('htv-live-avatar')) el('htv-live-avatar').textContent = info.avatar;
+    if (el('htv-live-title')) el('htv-live-title').textContent = 'Nói chuyện với Gia sư AI · ' + info.name;
+    if (el('htv-live-subtitle')) el('htv-live-subtitle').textContent = 'Lớp ' + info.grade + ' · ' + info.subject + ' · Gemini Live';
+    renderVoices();
+    renderTranscript();
+    updateButtons();
+    setStatus('', 'Sẵn sàng trò chuyện!', 'Bấm <b>Bắt đầu gọi</b> để nói chuyện trực tiếp với Gia sư AI.', '🎙️');
+    ov.classList.remove('hidden');
+    ov.classList.add('flex');
+  };
+
+  window.htvCloseLiveTutor = function () {
+    stopLiveSession(false);
+    const ov = el('htv-live-overlay');
+    if (ov) {
+      ov.classList.add('hidden');
+      ov.classList.remove('flex');
+    }
+  };
+
+  window.htvToggleLiveCall = function () {
+    if (liveState.active || liveState.connecting) {
+      stopLiveSession(false);
+    } else {
+      startLiveSession();
+    }
+  };
+
+  window.htvToggleLiveMute = function () {
+    if (!liveState.active) return;
+    liveState.muted = !liveState.muted;
+    updateButtons();
+    if (liveState.muted) {
+      setStatus('muted', 'Đã tắt mic', 'Bấm <b>Đã tắt mic</b> để bật lại mic nói tiếp.', '🔇');
+    } else if (!liveState.speaking) {
+      setStatus('listening', 'Đang nghe bé nói...', 'Bé cứ nói tự nhiên nhé, gia sư đang nghe!', '🎙️');
+    }
+  };
+
+  window.htvInterruptLiveAudio = function () {
+    clearPlaybackQueue();
+    if (liveState.active) {
+      setStatus('listening', 'Đang nghe bé nói...', 'Gia sư đã dừng nói, mời bé hỏi tiếp!', '🎙️');
+    }
+  };
+
+  window.htvSetLiveVoice = function (voiceId) {
+    liveState.voice = voiceId;
+    try { localStorage.setItem(HTV_LIVE_VOICE_STORAGE, voiceId); } catch (e) {}
+    renderVoices();
+    if (typeof showToast === 'function') {
+      showToast(liveState.active
+        ? 'Đã chọn giọng ' + voiceId + ' (sẽ áp dụng ở lần gọi tiếp theo)'
+        : 'Đã chọn giọng ' + voiceId);
+    }
+  };
+
+  window.addEventListener('beforeunload', function () {
+    stopLiveSession(true);
+  });
+})();
+</script>
+
 </body>
 </html>
