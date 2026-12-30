@@ -4438,15 +4438,17 @@ async function initApp() {
   const HTV_LIVE_MODEL = 'models/gemini-live-1';
   const HTV_LIVE_WS_BASE = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
   const HTV_LIVE_VOICES = [
-    { id: 'Fola', label: 'Fola' },
-    { id: 'Aoede', label: 'Aoede' },
-    { id: 'Kore', label: 'Kore' },
-    { id: 'Puck', label: 'Puck' },
-    { id: 'Charon', label: 'Charon' },
-    { id: 'Fenrir', label: 'Fenrir' }
+    { id: 'Fola', label: '👩 Fola (Cô)', gender: 'female', pronoun: 'cô' },
+    { id: 'Aoede', label: '👩 Aoede (Cô)', gender: 'female', pronoun: 'cô' },
+    { id: 'Kore', label: '👩 Kore (Cô)', gender: 'female', pronoun: 'cô' },
+    { id: 'Puck', label: '👨 Puck (Thầy)', gender: 'male', pronoun: 'thầy' },
+    { id: 'Charon', label: '👨 Charon (Thầy)', gender: 'male', pronoun: 'thầy' },
+    { id: 'Fenrir', label: '👨 Fenrir (Thầy)', gender: 'male', pronoun: 'thầy' }
   ];
 
   const liveState = {
+    wakeLock: null,
+    fgActive: false,
     ws: null,
     active: false,
     connecting: false,
@@ -4563,11 +4565,18 @@ async function initApp() {
     };
   }
 
+  function getCurrentLiveVoiceMeta() {
+    return HTV_LIVE_VOICES.find(function (v) { return v.id === liveState.voice; }) || HTV_LIVE_VOICES[0];
+  }
+
   function buildSystemInstruction(info) {
     const isEnglish = /tiếng anh|english/i.test(info.subject);
+    const voiceMeta = getCurrentLiveVoiceMeta();
+    const selfPronoun = voiceMeta.pronoun === 'thầy' ? 'thầy' : 'cô';
+    const forbiddenPronoun = selfPronoun === 'thầy' ? 'cô' : 'thầy';
     const tone = info.grade <= 4
-      ? 'Xưng "cô/thầy" hoặc "gia sư", gọi bé là "' + info.name + '" (học sinh lớp ' + info.grade + '). Giọng ấm áp, vui tươi, dễ hiểu, câu thật ngắn.'
-      : 'Xưng "gia sư" hoặc "mình", gọi em là "' + info.name + '" (học sinh lớp ' + info.grade + '). Giọng thân thiện, khích lệ, tôn trọng, ngắn gọn.';
+      ? 'Bạn đang dùng giọng ' + (voiceMeta.gender === 'male' ? 'NAM' : 'NỮ') + '. LUÔN xưng "' + selfPronoun + '", TUYỆT ĐỐI KHÔNG xưng "' + forbiddenPronoun + '". Gọi bé là "' + info.name + '" hoặc "con" (học sinh lớp ' + info.grade + '). Giọng ấm áp, vui tươi, dễ hiểu, câu thật ngắn.'
+      : 'Bạn đang dùng giọng ' + (voiceMeta.gender === 'male' ? 'NAM' : 'NỮ') + '. LUÔN xưng "' + selfPronoun + '", TUYỆT ĐỐI KHÔNG xưng "' + forbiddenPronoun + '". Gọi học sinh là "' + info.name + '" hoặc "em" (học sinh lớp ' + info.grade + '). Giọng thân thiện, khích lệ, tôn trọng, ngắn gọn.';
     if (isEnglish) {
       return 'Bạn là Gia sư AI luyện nói tiếng Anh trực tiếp cho học sinh Việt Nam. ' + tone +
         ' Chủ đề/môn hiện tại: Tiếng Anh. Khi luyện hội thoại, hãy nói tiếng Anh đơn giản, chậm rãi, tự nhiên (1-2 câu mỗi lượt), rồi khuyến khích bé nói lại hoặc trả lời. Nếu bé bí từ, gợi ý ngắn bằng tiếng Việt. Tuyệt đối không nói dài dòng, không dùng ký hiệu markdown hay emoji.';
@@ -4683,6 +4692,84 @@ async function initApp() {
     }
   }
 
+  async function acquireKeepAwakeAndBackground() {
+    // 1. Native Capacitor KeepAwake (keeps screen ON while talking)
+    try {
+      const ka = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.KeepAwake;
+      if (ka && typeof ka.keepAwake === 'function') {
+        await ka.keepAwake();
+      }
+    } catch (e) {}
+
+    // 2. Web Screen Wake Lock fallback
+    try {
+      if ('wakeLock' in navigator && navigator.wakeLock && !liveState.wakeLock) {
+        liveState.wakeLock = await navigator.wakeLock.request('screen');
+        liveState.wakeLock.addEventListener('release', function () {
+          liveState.wakeLock = null;
+        });
+      }
+    } catch (e) {}
+
+    // 3. Android Foreground Service (keeps mic & WebView alive even when screen is locked)
+    try {
+      const fg = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ForegroundService;
+      if (fg && typeof fg.startForegroundService === 'function') {
+        try {
+          if (typeof fg.checkPermissions === 'function' && typeof fg.requestPermissions === 'function') {
+            const p = await fg.checkPermissions();
+            if (p && p.display !== 'granted') await fg.requestPermissions();
+          }
+        } catch (e) {}
+        await fg.startForegroundService({
+          id: 9001,
+          title: 'Gia sư AI đang trò chuyện',
+          body: 'Cuộc gọi vẫn chạy khi tắt màn hình — chạm để quay lại.',
+          smallIcon: 'ic_launcher',
+          serviceType: 128
+        });
+        liveState.fgActive = true;
+      }
+    } catch (e) {
+      console.warn('ForegroundService start error:', e);
+    }
+  }
+
+  async function releaseKeepAwakeAndBackground() {
+    try {
+      if (liveState.wakeLock) {
+        await liveState.wakeLock.release();
+        liveState.wakeLock = null;
+      }
+    } catch (e) {}
+    try {
+      const ka = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.KeepAwake;
+      if (ka && typeof ka.allowSleep === 'function') {
+        await ka.allowSleep();
+      }
+    } catch (e) {}
+    try {
+      const fg = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ForegroundService;
+      if (liveState.fgActive && fg && typeof fg.stopForegroundService === 'function') {
+        await fg.stopForegroundService();
+      }
+      liveState.fgActive = false;
+    } catch (e) {}
+  }
+
+  document.addEventListener('visibilitychange', function () {
+    if (!liveState.active) return;
+    if (liveState.playCtx && liveState.playCtx.state === 'suspended') {
+      liveState.playCtx.resume().catch(function () {});
+    }
+    if (liveState.captureCtx && liveState.captureCtx.state === 'suspended') {
+      liveState.captureCtx.resume().catch(function () {});
+    }
+    if (document.visibilityState === 'visible') {
+      acquireKeepAwakeAndBackground();
+    }
+  });
+
   async function startMicCapture() {
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: {
@@ -4756,6 +4843,7 @@ async function initApp() {
     liveState.connecting = false;
     liveState.setupDone = false;
     liveState.muted = false;
+    releaseKeepAwakeAndBackground();
     stopMicCapture();
     clearPlaybackQueue();
     if (liveState.ws) {
@@ -4794,6 +4882,9 @@ async function initApp() {
     renderTranscript();
     updateButtons();
     setStatus('connecting', 'Đang kết nối...', 'Đang bật micro và kết nối tới Gemini Live.', '⏳');
+
+    // Keep screen awake + keep Android mic/WebView alive when locked
+    acquireKeepAwakeAndBackground();
 
     // Warm up playback AudioContext inside tap gesture (required by Android WebView)
     try {
@@ -4860,7 +4951,19 @@ async function initApp() {
 
         if (msg.setupComplete) {
           liveState.setupDone = true;
-          setStatus('listening', 'Đang nghe bé nói...', 'Chào <b>' + escapeHtml(info.name) + '</b>! Con cứ nói câu đầu tiên nhé.', '🎙️');
+          setStatus('speaking', 'Gia sư đang chào...', 'Chờ một chút nhé, ' + escapeHtml(getCurrentLiveVoiceMeta().pronoun) + ' đang bắt lời chào <b>' + escapeHtml(info.name) + '</b>!', '👋');
+          try {
+            const voiceMeta = getCurrentLiveVoiceMeta();
+            const selfPronoun = voiceMeta.pronoun === 'thầy' ? 'thầy' : 'cô';
+            const kidPronoun = info.grade <= 4 ? 'con' : 'em';
+            const isEnglish = /tiếng anh|english/i.test(info.subject);
+            const greetText = isEnglish
+              ? 'Cuộc gọi vừa bắt đầu. Hãy chủ động chào ' + info.name + ' thật vui vẻ bằng 1-2 câu tiếng Anh đơn giản và đặt một câu hỏi ngắn để ' + kidPronoun + ' bắt đầu nói chuyện ngay.'
+              : 'Cuộc gọi vừa bắt đầu. Hãy chủ động chào ' + info.name + ' thật ấm áp (xưng "' + selfPronoun + '", gọi "' + kidPronoun + '") bằng 1 câu ngắn và hỏi xem hôm nay ' + kidPronoun + ' muốn học hoặc hỏi bài gì ở môn ' + info.subject + '.';
+            ws.send(JSON.stringify({ realtimeInput: { text: greetText } }));
+          } catch (e) {
+            setStatus('listening', 'Đang nghe bé nói...', 'Chào <b>' + escapeHtml(info.name) + '</b>! Con cứ nói câu đầu tiên nhé.', '🎙️');
+          }
           return;
         }
 
