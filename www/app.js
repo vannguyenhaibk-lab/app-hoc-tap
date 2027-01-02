@@ -1,6 +1,209 @@
 /* === HTV_APP_FULL (KID PROFILES + TIMETABLE + GEMINI/GROQ... BYOK CHAT + MIC TỐI ƯU) === */
 window.HTV_APP_LOADED = true;
 const HTV_MAX_KIDS = 5;
+const HTV_AVATARS = ['🧒', '👧', '👦', '🦁', '🐰', '🐻', '🐱', '🐶', '🐼', '🦊', '🦄', '🚀', '⭐', '⚽', '🎨', '📚', '🦋', '🦖'];
+let htvLastFocusedTkbInput = null;
+let htvFieldRec = null;
+
+function htvGetKidAvatar(kid) {
+  return (kid && kid.avatar) ? String(kid.avatar) : '🧒';
+}
+
+function htvCloseAvatarPicker() {
+  const m = document.getElementById('htv-avatar-modal');
+  if (m && m.parentElement) m.parentElement.removeChild(m);
+}
+
+function htvSelectKidAvatar(kidId, emoji) {
+  htvEnsureKidsState();
+  const kid = state.kids.find(function (k) { return k.id === kidId; });
+  if (!kid) return;
+  kid.avatar = emoji;
+  htvCloseAvatarPicker();
+  htvPersistAndSync('Đã đổi avatar của ' + kid.name + ' thành ' + emoji + '!');
+  renderAiMessages('main');
+  renderAiMessages('drawer');
+}
+
+function htvOpenAvatarPicker(kidId) {
+  htvEnsureKidsState();
+  const kid = state.kids.find(function (k) { return k.id === kidId; }) || htvGetActiveKid();
+  if (!kid) return;
+  htvCloseAvatarPicker();
+
+  const overlay = document.createElement('div');
+  overlay.id = 'htv-avatar-modal';
+  overlay.style.cssText = 'position:fixed;inset:0;z-index:9998;background:rgba(15,23,42,0.55);display:flex;align-items:center;justify-content:center;padding:16px;';
+  overlay.onclick = function (e) { if (e.target === overlay) htvCloseAvatarPicker(); };
+
+  const card = document.createElement('div');
+  card.style.cssText = 'background:#fff;border-radius:18px;width:100%;max-width:340px;padding:16px;box-shadow:0 12px 32px rgba(0,0,0,0.25);';
+
+  const title = document.createElement('div');
+  title.textContent = 'Chọn avatar cho ' + kid.name;
+  title.style.cssText = 'font-weight:800;font-size:15px;color:#0f172a;text-align:center;margin-bottom:12px;';
+  card.appendChild(title);
+
+  const grid = document.createElement('div');
+  grid.style.cssText = 'display:grid;grid-template-columns:repeat(6,1fr);gap:8px;margin-bottom:14px;';
+  HTV_AVATARS.forEach(function (emoji) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = emoji;
+    const isCurrent = htvGetKidAvatar(kid) === emoji;
+    btn.style.cssText = 'font-size:24px;height:44px;border-radius:12px;border:2px solid ' + (isCurrent ? '#4f46e5' : '#e2e8f0') + ';background:' + (isCurrent ? '#eef2ff' : '#f8fafc') + ';cursor:pointer;';
+    btn.onclick = function () { htvSelectKidAvatar(kid.id, emoji); };
+    grid.appendChild(btn);
+  });
+  card.appendChild(grid);
+
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.textContent = 'Đóng';
+  closeBtn.style.cssText = 'width:100%;padding:9px;border-radius:10px;border:none;background:#e2e8f0;color:#334155;font-weight:700;font-size:13px;';
+  closeBtn.onclick = htvCloseAvatarPicker;
+  card.appendChild(closeBtn);
+
+  overlay.appendChild(card);
+  document.body.appendChild(overlay);
+}
+
+// Dùng chung giọng nói cho mọi ô nhập (Học tập, Nhiệm vụ, Thời khóa biểu)
+async function htvVoiceFillInput(targetInputOrId, triggerBtn, onDone) {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    showToast('Thiết bị/APK chưa hỗ trợ nhận giọng nói trực tiếp. Bạn có thể bấm nút Micro trên bàn phím nhé!');
+    return;
+  }
+
+  const input = typeof targetInputOrId === 'string'
+    ? document.getElementById(targetInputOrId)
+    : targetInputOrId;
+  if (!input) {
+    showToast('Hãy chạm vào ô cần nhập trước rồi bấm Micro nhé!');
+    return;
+  }
+
+  if (htvFieldRec) {
+    const wasSame = htvFieldRec._btn === triggerBtn;
+    htvFieldRec._cancelled = true;
+    try { htvFieldRec.stop(); } catch (_) {}
+    htvFieldRec = null;
+    if (wasSame) return;
+  }
+
+  htvStopSpeaking();
+  if (!(await htvEnsureMicPermission())) return;
+
+  const rec = new SR();
+  rec.lang = 'vi-VN';
+  rec.continuous = false;
+  rec.interimResults = true;
+  rec.maxAlternatives = 1;
+  rec._cancelled = false;
+  rec._btn = triggerBtn || null;
+  htvFieldRec = rec;
+
+  const oldText = triggerBtn ? triggerBtn.textContent : '';
+  if (triggerBtn) {
+    triggerBtn.textContent = '⏹️';
+    triggerBtn.classList.add('animate-pulse');
+  }
+
+  let finalText = '';
+  rec.onresult = function (event) {
+    let interim = '';
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      const r = event.results[i];
+      if (r.isFinal) finalText += r[0].transcript;
+      else interim += r[0].transcript;
+    }
+    const combined = (finalText + interim).trim();
+    if (combined) {
+      input.value = combined;
+      if (typeof onDone === 'function') onDone(combined, false);
+    }
+  };
+  rec.onerror = function (event) {
+    const code = event && event.error ? String(event.error) : '';
+    if (code === 'not-allowed' || code === 'permission-denied') {
+      showToast('Chưa cấp quyền Micro cho ứng dụng.');
+    } else if (code === 'no-speech') {
+      showToast('Chưa nghe thấy giọng nói, thử nói lại nhé!');
+    }
+  };
+  rec.onend = function () {
+    if (triggerBtn) {
+      triggerBtn.textContent = oldText || '🎤';
+      triggerBtn.classList.remove('animate-pulse');
+    }
+    if (htvFieldRec === rec) htvFieldRec = null;
+    const text = finalText.trim() || String(input.value || '').trim();
+    if (!rec._cancelled && text && typeof onDone === 'function') {
+      onDone(text, true);
+    }
+  };
+  try {
+    rec.start();
+    showToast('Đang nghe... Hãy nói nội dung cần nhập!');
+  } catch (_) {
+    if (triggerBtn) {
+      triggerBtn.textContent = oldText || '🎤';
+      triggerBtn.classList.remove('animate-pulse');
+    }
+    htvFieldRec = null;
+    showToast('Không bật được micro, thử lại nhé!');
+  }
+}
+
+function htvInjectFieldMicButtons() {
+  const configs = [
+    { id: 'knowledge-search-input', label: 'Tìm bài học bằng giọng nói', onDone: function () { handleKnowledgeSearch(); } },
+    { id: 'task-title-input', label: 'Nhập tên nhiệm vụ bằng giọng nói', onDone: null },
+    { id: 'task-subject-input', label: 'Nhập môn học bằng giọng nói', onDone: null }
+  ];
+  configs.forEach(function (cfg) {
+    const input = document.getElementById(cfg.id);
+    if (!input || !input.parentElement) return;
+    const btnId = 'htv-field-mic-' + cfg.id;
+    if (document.getElementById(btnId)) return;
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = btnId;
+    btn.textContent = '🎤';
+    btn.title = cfg.label;
+    btn.setAttribute('aria-label', cfg.label);
+
+    if (cfg.id === 'knowledge-search-input') {
+      btn.className = 'px-3 py-2.5 rounded-xl bg-slate-100 border border-slate-200 text-slate-700 text-sm font-bold shrink-0';
+      if (input.parentElement.parentElement) {
+        input.parentElement.parentElement.insertBefore(btn, input.parentElement.nextSibling);
+      }
+    } else {
+      const wrap = document.createElement('div');
+      wrap.className = 'flex items-center gap-1.5 w-full';
+      input.parentElement.insertBefore(wrap, input);
+      wrap.appendChild(input);
+      input.classList.add('flex-1', 'min-w-0');
+      btn.className = 'px-2.5 py-2 rounded-xl bg-slate-100 border border-slate-200 text-slate-700 text-sm font-bold shrink-0';
+      wrap.appendChild(btn);
+    }
+
+    btn.onclick = function () { htvVoiceFillInput(cfg.id, btn, cfg.onDone); };
+  });
+}
+
+function htvVoiceFillFocusedTkbCell(btn) {
+  const target = htvLastFocusedTkbInput || document.querySelector('#timetable-grid-container input[data-tkb-day][data-tkb-slot]');
+  if (!target) {
+    showToast('Hãy bấm Sửa TKB và chạm vào ô môn học cần nhập nhé!');
+    return;
+  }
+  htvVoiceFillInput(target, btn, function () {
+    target.focus();
+  });
+}
 const HTV_STORAGE_KEY = 'HTV_STATE_V1';
 const HTV_DAYS = ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ nhật'];
 
@@ -16,8 +219,8 @@ window.state = window.state || {
   categoryFilter: 'all',
   activeKidId: 'kid-1',
   kids: [
-    { id: 'kid-1', name: 'An Phú', grade: 3, stars: 0 },
-    { id: 'kid-2', name: 'HUY ANH', grade: 6, stars: 0 }
+    { id: 'kid-1', name: 'An Phú', grade: 3, stars: 0, avatar: '🚀' },
+    { id: 'kid-2', name: 'HUY ANH', grade: 6, stars: 0, avatar: '🦁' }
   ],
   tasks: [],
   timetable: [],
@@ -108,8 +311,11 @@ function loadLocalState() {
 function htvEnsureKidsState() {
   if (!window.state || typeof window.state !== 'object') window.state = {};
   if (!Array.isArray(state.kids) || state.kids.length === 0) {
-    state.kids = [{ id: 'kid-1', name: 'An Phú', grade: 3, stars: 0 }];
+    state.kids = [{ id: 'kid-1', name: 'An Phú', grade: 3, stars: 0, avatar: '🚀' }];
   }
+  state.kids.forEach(function (k, idx) {
+    if (k && !k.avatar) k.avatar = HTV_AVATARS[(idx + 11) % HTV_AVATARS.length];
+  });
   if (!Array.isArray(state.tasks)) state.tasks = [];
   if (!Array.isArray(state.timetable)) state.timetable = [];
   if (!state.activeKidId || !state.kids.some(function (k) { return k.id === state.activeKidId; })) {
@@ -157,6 +363,8 @@ function selectKidProfile(kidId) {
   htvEnsureKidsState();
   if (!state.kids.some(function (k) { return k.id === kidId; })) return;
   state.activeKidId = kidId;
+  htvTkbEditMode = false;
+  htvLastFocusedTkbInput = null;
   saveState();
   renderKidsSelector('task-kid-selector');
   renderTasksView();
@@ -199,7 +407,8 @@ function handleAddKidSubmit(event) {
     id: 'kid-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
     name: name,
     grade: grade,
-    stars: 0
+    stars: 0,
+    avatar: HTV_AVATARS[state.kids.length % HTV_AVATARS.length]
   };
   state.kids.push(newKid);
   state.activeKidId = newKid.id;
@@ -259,7 +468,8 @@ function renderKidsSelector(containerId) {
       : 'border-slate-200 bg-white text-slate-700';
     return (
       '<div onclick="selectKidProfile(\'' + safeId + '\')" class="shrink-0 inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer ' + cls + '">' +
-        '<span>' + htvEscapeHtml(kid.name) + ' Lớp ' + (Number(kid.grade) || 1) + '</span>' +
+        '<button type="button" onclick="event.stopPropagation(); htvOpenAvatarPicker(\'' + safeId + '\')" title="Đổi avatar" class="w-7 h-7 rounded-full bg-white border border-slate-200 flex items-center justify-center text-base leading-none shadow-sm">' + htvEscapeHtml(htvGetKidAvatar(kid)) + '</button>' +
+        '<span>' + htvEscapeHtml(kid.name) + ' • Lớp ' + (Number(kid.grade) || 1) + '</span>' +
         '<button type="button" onclick="event.stopPropagation(); renameKidProfile(\'' + safeId + '\')" class="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700">Sửa</button>' +
         '<button type="button" onclick="event.stopPropagation(); deleteKidProfile(\'' + safeId + '\')" class="px-2 py-0.5 rounded-md bg-rose-50 border border-rose-200 text-rose-700">Xóa</button>' +
       '</div>'
@@ -301,7 +511,7 @@ function deleteTimetableItem(itemId) {
   htvPersistAndSync('Đã xóa tiết học khỏi thời khóa biểu.');
 }
 
-let htvTkbSelectedDay = 'Thứ 2';
+let htvTkbEditMode = false;
 const HTV_TKB_SLOTS = ['Sáng 1', 'Sáng 2', 'Sáng 3', 'Sáng 4', 'Chiều 1', 'Chiều 2', 'Chiều 3', 'Chiều 4'];
 const HTV_DAYS_SHORT = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
 
@@ -312,66 +522,78 @@ function htvGetDaySlotValue(kidId, day, slotLabel) {
   return found ? String(found.subject || '') : '';
 }
 
-function htvSelectTkbDay(day) {
-  htvTkbSelectedDay = HTV_DAYS.indexOf(day) !== -1 ? day : 'Thứ 2';
+function htvToggleTkbEditMode(next) {
+  htvTkbEditMode = typeof next === 'boolean' ? next : !htvTkbEditMode;
   renderTimetableView();
+  if (htvTkbEditMode) {
+    showToast('Chạm trực tiếp vào ô môn học để sửa, xong bấm Lưu TKB.');
+  }
 }
 
-function htvSaveDayTimetable(event) {
-  if (event) event.preventDefault();
+function htvSaveInlineTimetable() {
   const activeKid = htvGetActiveKid();
   if (!activeKid) return;
-
-  const dayEl = document.getElementById('htv-tkb-day-select');
-  const day = (dayEl && dayEl.value) || htvTkbSelectedDay || 'Thứ 2';
-  htvTkbSelectedDay = day;
-
-  // Thứ tự ô khớp với HTV_TKB_SLOTS: Sáng 1..4 rồi Chiều 1..4
-  const slotIds = ['htv-tkb-s1', 'htv-tkb-s2', 'htv-tkb-s3', 'htv-tkb-s4',
-                   'htv-tkb-c1', 'htv-tkb-c2', 'htv-tkb-c3', 'htv-tkb-c4'];
-
-  state.timetable = (state.timetable || []).filter(function (item) {
-    return !(item.kidId === activeKid.id && item.day === day && HTV_TKB_SLOTS.indexOf(item.slot) !== -1);
-  });
-
-  let savedCount = 0;
-  slotIds.forEach(function (id, idx) {
-    const el = document.getElementById(id);
-    const val = String((el && el.value) || '').trim();
+  const inputs = document.querySelectorAll('#timetable-grid-container input[data-tkb-day][data-tkb-slot]');
+  const updated = [];
+  inputs.forEach(function (el, idx) {
+    const val = String(el.value || '').trim();
     if (!val) return;
-    state.timetable.push({
+    const day = el.getAttribute('data-tkb-day');
+    const slot = el.getAttribute('data-tkb-slot');
+    updated.push({
       id: 'tkb-' + Date.now() + '-' + idx + '-' + Math.random().toString(36).slice(2, 5),
       kidId: activeKid.id,
       day: day,
-      slot: HTV_TKB_SLOTS[idx],
+      slot: slot,
       subject: val,
       note: ''
     });
-    savedCount += 1;
   });
 
-  htvPersistAndSync('Đã lưu thời khóa biểu ' + day + ' cho ' + activeKid.name + ' (' + savedCount + ' nội dung).');
+  state.timetable = (state.timetable || []).filter(function (item) {
+    return !(item.kidId === activeKid.id && HTV_TKB_SLOTS.indexOf(item.slot) !== -1);
+  }).concat(updated);
+
+  htvTkbEditMode = false;
+  htvPersistAndSync('Đã lưu thời khóa biểu cho ' + activeKid.name + ' (' + updated.length + ' tiết).');
 }
 
-function htvTkbCell(text, slot, isMorning) {
-  const cls = text
-    ? (isMorning ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-blue-50 border-blue-200 text-blue-900')
-    : 'bg-slate-50 border-dashed border-slate-200 text-slate-300';
-  return '<div title="' + htvEscapeHtml(text || slot) + '" class="h-10 px-0.5 flex items-center justify-center text-center rounded-md border text-[9px] sm:text-xs font-semibold leading-tight overflow-hidden ' + cls + '">' +
-    '<span style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word;">' +
-      (text ? htvEscapeHtml(text) : '—') +
-    '</span></div>';
+function htvRenderTkbTd(text, day, slot, isMorning, isDividerRow) {
+  const topSep = isDividerRow ? ' border-t-[3px] border-t-indigo-400' : '';
+  if (htvTkbEditMode) {
+    const bgCls = isMorning
+      ? 'bg-amber-50/70 focus:bg-white focus:border-amber-500 text-amber-950'
+      : 'bg-blue-50/70 focus:bg-white focus:border-blue-500 text-blue-950';
+    return (
+      '<td class="p-0.5 sm:p-1 border border-slate-200' + topSep + ' align-middle">' +
+        '<input type="text" data-tkb-day="' + htvEscapeHtml(day) + '" data-tkb-slot="' + htvEscapeHtml(slot) + '" ' +
+          'onfocus="htvLastFocusedTkbInput=this" ' +
+          'value="' + htvEscapeHtml(text) + '" placeholder="..." ' +
+          'class="w-full h-10 sm:h-11 px-1 text-center rounded-md border border-slate-300 outline-none text-[10px] sm:text-xs font-semibold ' + bgCls + '" />' +
+      '</td>'
+    );
+  }
+  const viewCls = text
+    ? (isMorning ? 'bg-amber-50 text-amber-900' : 'bg-blue-50 text-blue-900')
+    : 'bg-white text-slate-300';
+  return (
+    '<td title="' + htvEscapeHtml(text || slot) + '" class="h-10 sm:h-11 px-0.5 sm:px-1 border border-slate-200' + topSep + ' text-center align-middle text-[10px] sm:text-xs font-semibold leading-tight ' + viewCls + '">' +
+      '<span style="display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;word-break:break-word;">' +
+        (text ? htvEscapeHtml(text) : '—') +
+      '</span>' +
+    '</td>'
+  );
 }
 
 function renderTimetableView() {
   const activeKid = htvGetActiveKid();
 
   const badge = document.getElementById('tkb-active-kid-badge');
-  if (badge && activeKid) badge.textContent = activeKid.name + ' • Lớp ' + (Number(activeKid.grade) || 1);
+  if (badge && activeKid) badge.textContent = htvGetKidAvatar(activeKid) + ' ' + activeKid.name + ' • Lớp ' + (Number(activeKid.grade) || 1);
 
   const roleLabel = document.getElementById('tkb-role-label');
   if (roleLabel) {
-    roleLabel.textContent = state.roleMode === 'parent' ? 'Phụ huynh' : 'Chế độ Bé (xem & nhập TKB)';
+    roleLabel.textContent = state.roleMode === 'parent' ? 'Phụ huynh' : 'Chế độ Bé';
   }
 
   const oldCard = document.getElementById('parent-timetable-form-card');
@@ -382,68 +604,72 @@ function renderTimetableView() {
   const container = document.getElementById('timetable-grid-container');
   if (!container || !activeKid) return;
 
-  // Bảng 7 cột (T2 → CN), mỗi cột có 4 ô sáng và 4 ô chiều; hiển thị hết, không cuộn
-  const kidItems = state.timetable.filter(function (item) { return item.kidId === activeKid.id; });
+  const kidItems = (state.timetable || []).filter(function (item) { return item.kidId === activeKid.id; });
   const lookup = function (day, slot) {
     const found = kidItems.find(function (item) { return item.day === day && item.slot === slot; });
     return found ? String(found.subject || '') : '';
   };
 
-  const columnsHtml = HTV_DAYS.map(function (day, dIdx) {
-    const sang = [1, 2, 3, 4].map(function (i) {
-      return htvTkbCell(lookup(day, 'Sáng ' + i), 'Sáng ' + i, true);
-    }).join('');
-    const chieu = [1, 2, 3, 4].map(function (i) {
-      return htvTkbCell(lookup(day, 'Chiều ' + i), 'Chiều ' + i, false);
-    }).join('');
+  const toolbarHtml =
+    '<div class="flex flex-wrap items-center justify-between gap-2 mb-3">' +
+      '<div class="text-xs sm:text-sm font-bold text-slate-700">' +
+        (htvTkbEditMode
+          ? '✏️ Đang sửa trực tiếp — nhập môn học vào từng ô rồi bấm Lưu'
+          : '📅 Thời khóa biểu của <span class="text-indigo-700">' + htvEscapeHtml(activeKid.name) + '</span>') +
+      '</div>' +
+      '<div class="flex items-center gap-1.5">' +
+        (htvTkbEditMode
+          ? '<button type="button" onclick="htvVoiceFillFocusedTkbCell(this)" title="Nói tên môn vào ô đang chọn" class="px-3 py-1.5 rounded-xl bg-sky-100 border border-sky-300 text-sky-900 text-xs font-bold">🎤 Nói</button>' +
+            '<button type="button" onclick="htvToggleTkbEditMode(false)" class="px-3 py-1.5 rounded-xl bg-slate-100 border border-slate-200 text-slate-700 text-xs font-bold">Hủy</button>' +
+            '<button type="button" onclick="htvSaveInlineTimetable()" class="px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold shadow-sm">💾 Lưu TKB</button>'
+          : '<button type="button" onclick="htvToggleTkbEditMode(true)" class="px-3.5 py-1.5 rounded-xl bg-indigo-600 text-white text-xs font-bold shadow-sm">✏️ Sửa TKB</button>') +
+      '</div>' +
+    '</div>';
+
+  const headerCells = HTV_DAYS.map(function (day, dIdx) {
     return (
-      '<div class="flex flex-col gap-1 min-w-0">' +
-        '<div class="text-center text-[10px] sm:text-sm font-extrabold text-indigo-800 bg-indigo-50 rounded-md py-1">' +
-          '<span class="sm:hidden">' + htvEscapeHtml(HTV_DAYS_SHORT[dIdx]) + '</span>' +
-          '<span class="hidden sm:inline">' + htvEscapeHtml(day) + '</span>' +
-        '</div>' +
-        '<div class="text-[9px] sm:text-[11px] font-bold text-amber-700 text-center">☀️ Sáng</div>' + sang +
-        '<div class="text-[9px] sm:text-[11px] font-bold text-blue-700 text-center mt-1">🌙 Chiều</div>' + chieu +
-      '</div>'
+      '<th class="py-1.5 px-0.5 sm:px-1 border border-slate-200 bg-indigo-50 text-indigo-800 text-[10px] sm:text-xs font-extrabold text-center">' +
+        '<span class="sm:hidden">' + htvEscapeHtml(HTV_DAYS_SHORT[dIdx]) + '</span>' +
+        '<span class="hidden sm:inline">' + htvEscapeHtml(day) + '</span>' +
+      '</th>'
     );
   }).join('');
 
-  const gridHtml =
-    '<div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-2 sm:p-4">' +
-      '<div class="grid grid-cols-7 gap-1 sm:gap-2">' + columnsHtml + '</div>' +
-    '</div>';
-
-  // Form nhập TKB của một ngày: 4 ô sáng + 4 ô chiều
-  const vals = HTV_TKB_SLOTS.map(function (s) { return htvGetDaySlotValue(activeKid.id, htvTkbSelectedDay, s); });
-  const field = function (idx) {
-    const id = 'htv-tkb-' + (idx < 4 ? 's' : 'c') + ((idx % 4) + 1);
-    return '<input id="' + id + '" type="text" value="' + htvEscapeHtml(vals[idx]) + '" placeholder="' + htvEscapeHtml(HTV_TKB_SLOTS[idx]) + '" class="w-full px-2 py-1.5 rounded-lg border border-slate-200 text-xs" />';
+  const buildRows = function (prefix, isMorning, labelText, labelCls) {
+    return [1, 2, 3, 4].map(function (i, rIdx) {
+      const slot = prefix + ' ' + i;
+      const isDividerRow = !isMorning && rIdx === 0;
+      const thTopSep = isDividerRow ? ' border-t-[3px] border-t-indigo-400' : '';
+      const firstCell = rIdx === 0
+        ? '<th rowspan="4" class="border border-slate-200' + thTopSep + ' text-[10px] sm:text-xs font-extrabold text-center align-middle px-0.5 ' + labelCls + '">' +
+            htvEscapeHtml(labelText) +
+          '</th>'
+        : '';
+      const dayCells = HTV_DAYS.map(function (day) {
+        return htvRenderTkbTd(lookup(day, slot), day, slot, isMorning, isDividerRow);
+      }).join('');
+      return '<tr>' + firstCell + dayCells + '</tr>';
+    }).join('');
   };
 
-  const formHtml =
-    '<form onsubmit="htvSaveDayTimetable(event)" class="bg-white rounded-2xl border border-indigo-200 shadow-sm p-4 space-y-3">' +
-      '<div class="flex items-center justify-between gap-2">' +
-        '<h4 class="font-extrabold text-sm text-indigo-800">🗓️ Nhập thời khóa biểu 1 ngày</h4>' +
-        '<span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700">' + htvEscapeHtml(activeKid.name) + '</span>' +
+  const tableHtml =
+    '<div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-2 sm:p-4">' +
+      toolbarHtml +
+      '<div class="overflow-hidden rounded-xl border border-slate-200">' +
+        '<table class="w-full border-collapse table-fixed">' +
+          '<thead><tr>' +
+            '<th class="w-11 sm:w-16 py-1.5 px-0.5 border border-slate-200 bg-slate-100 text-slate-600 text-[10px] sm:text-xs font-extrabold text-center">Buổi</th>' +
+            headerCells +
+          '</tr></thead>' +
+          '<tbody>' +
+            buildRows('Sáng', true, 'Sáng', 'bg-amber-100 text-amber-800') +
+            buildRows('Chiều', false, 'Chiều', 'bg-blue-100 text-blue-800') +
+          '</tbody>' +
+        '</table>' +
       '</div>' +
-      '<div>' +
-        '<label class="block text-xs font-bold text-slate-600 mb-1">Chọn thứ</label>' +
-        '<select id="htv-tkb-day-select" onchange="htvSelectTkbDay(this.value)" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-slate-50 font-semibold text-slate-800">' +
-          HTV_DAYS.map(function (d) {
-            return '<option value="' + htvEscapeHtml(d) + '"' + (d === htvTkbSelectedDay ? ' selected' : '') + '>' + htvEscapeHtml(d) + '</option>';
-          }).join('') +
-        '</select>' +
-      '</div>' +
-      '<div class="grid grid-cols-2 sm:grid-cols-4 gap-2">' +
-        '<div class="col-span-full text-xs font-extrabold text-amber-700">☀️ Buổi sáng</div>' +
-        field(0) + field(1) + field(2) + field(3) +
-        '<div class="col-span-full text-xs font-extrabold text-blue-700 mt-1">🌙 Buổi chiều</div>' +
-        field(4) + field(5) + field(6) + field(7) +
-      '</div>' +
-      '<button type="submit" class="w-full py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-bold shadow-sm">💾 Lưu thời khóa biểu ' + htvEscapeHtml(htvTkbSelectedDay) + '</button>' +
-    '</form>';
+    '</div>';
 
-  container.innerHTML = gridHtml + formHtml;
+  container.innerHTML = tableHtml;
 }
 
 /* === NHIỆM VỤ === */
@@ -726,8 +952,8 @@ function htvGetActiveAiProfile() {
   const currentGrade = Number(state.grade) || 3;
   const kids = Array.isArray(state.kids) ? state.kids : [];
   const matchedByGrade = kids.find(function (k) { return Number(k.grade) === currentGrade; });
-  if (matchedByGrade) return { name: matchedByGrade.name, grade: currentGrade, isMatched: true };
-  return { name: 'bạn', grade: currentGrade, isMatched: false };
+  if (matchedByGrade) return { name: matchedByGrade.name, grade: currentGrade, avatar: htvGetKidAvatar(matchedByGrade), isMatched: true };
+  return { name: 'bạn', grade: currentGrade, avatar: '🧒', isMatched: false };
 }
 
 function selectLevel(level) {
@@ -1710,10 +1936,11 @@ function htvOpenParentMenu() {
   htvRequireParentPin(function () {
     const modeName = htvAiMode === 'code' ? 'Lập trình' : (htvAiMode === 'parent' ? 'Phụ Huynh' : 'Học');
     const choice = window.prompt(
-      '⚙️ CÀI ĐẶT PHỤ HUYNH (nhập số 1-3):\n' +
+      '⚙️ CÀI ĐẶT ẨN (nhập số 1-4):\n' +
       '1. 🔑 Nhập & kiểm tra API key, Supabase, mã gia đình\n' +
-      '2. Đổi mã PIN phụ huynh\n' +
-      '3. Chuyển chế độ AI (hiện tại: ' + modeName + ')'
+      '2. 👨‍👩‍👧 Giao / xóa nhiệm vụ hôm nay cho bé\n' +
+      '3. Đổi mã PIN\n' +
+      '4. Chuyển chế độ AI (hiện tại: ' + modeName + ')'
     );
     if (choice === null) return;
 
@@ -1721,6 +1948,9 @@ function htvOpenParentMenu() {
     if (c === '1') {
       htvOpenApiKeysModal();
     } else if (c === '2') {
+      htvSetAiMode('parent', true);
+      openAiDrawer();
+    } else if (c === '3') {
       const nextPin = window.prompt('Nhập mã PIN mới (4-6 chữ số):');
       if (nextPin === null) return;
       const cleanPin = nextPin.trim();
@@ -1729,8 +1959,8 @@ function htvOpenParentMenu() {
         return;
       }
       try { localStorage.setItem(HTV_PARENT_PIN_KEY, cleanPin); } catch (_) {}
-      showToast('Đã đổi mã PIN phụ huynh thành công.');
-    } else if (c === '3') {
+      showToast('Đã đổi mã PIN thành công.');
+    } else if (c === '4') {
       htvToggleAiMode();
     }
   });
@@ -1774,6 +2004,10 @@ let htvAudioQueueCancel = false;
 function htvStopSpeaking() {
   htvAudioQueueCancel = true;
   try {
+    const capTts = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.TextToSpeech;
+    if (capTts && typeof capTts.stop === 'function') capTts.stop().catch(function () {});
+  } catch (_) {}
+  try {
     if (window.speechSynthesis && typeof window.speechSynthesis.cancel === 'function') {
       window.speechSynthesis.cancel();
     }
@@ -1803,49 +2037,115 @@ function htvCleanTextForSpeech(raw) {
   return t.replace(/\s{2,}/g, ' ').trim();
 }
 
+function htvSplitTextForTts(text, maxLen) {
+  const limit = maxLen || 170;
+  const words = String(text || '').trim().split(/\s+/);
+  const chunks = [];
+  let cur = '';
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    if (!cur) {
+      cur = w;
+    } else if (cur.length + 1 + w.length <= limit) {
+      cur += ' ' + w;
+    } else {
+      chunks.push(cur);
+      cur = w;
+    }
+  }
+  if (cur) chunks.push(cur);
+  return chunks;
+}
+
+function htvSpeakViaAudioFallback(clean) {
+  const chunks = htvSplitTextForTts(clean, 170);
+  if (!chunks.length) return;
+  htvAudioQueueCancel = false;
+
+  const playNext = function (idx) {
+    if (htvAudioQueueCancel || idx >= chunks.length) {
+      htvCurrentAudio = null;
+      return;
+    }
+    const url = 'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=vi&q=' + encodeURIComponent(chunks[idx]);
+    const audio = new Audio();
+    audio.referrerPolicy = 'no-referrer';
+    audio.preload = 'auto';
+    audio.src = url;
+    htvCurrentAudio = audio;
+
+    audio.onended = function () {
+      if (htvCurrentAudio === audio) htvCurrentAudio = null;
+      playNext(idx + 1);
+    };
+    audio.onerror = function () {
+      if (htvCurrentAudio === audio) htvCurrentAudio = null;
+      showToast('Không phát được giọng nói. Bạn kiểm tra mạng Wi-Fi/4G và âm lượng media nhé!');
+    };
+
+    const p = audio.play();
+    if (p && typeof p.catch === 'function') {
+      p.catch(function () {
+        if (htvCurrentAudio === audio) htvCurrentAudio = null;
+        showToast('Chạm lại nút 🔊 Nghe lại để phát âm thanh nhé!');
+      });
+    }
+  };
+
+  playNext(0);
+}
+
 function htvSpeakText(text) {
   const clean = htvCleanTextForSpeech(text);
   if (!clean) return;
   htvStopSpeaking();
 
-  if (!window.speechSynthesis || typeof window.SpeechSynthesisUtterance !== 'function') {
-    showToast('Máy này chưa hỗ trợ đọc giọng nói. Hãy cài Google Text-to-Speech.');
+  // 1) Ưu tiên plugin gốc Capacitor TextToSpeech nếu APK có tích hợp (đọc offline)
+  const capTts = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.TextToSpeech;
+  if (capTts && typeof capTts.speak === 'function') {
+    capTts.speak({ text: clean, lang: 'vi-VN', rate: 0.96, pitch: 1.0, volume: 1.0 })
+      .catch(function () { htvSpeakViaAudioFallback(clean); });
     return;
   }
 
-  let spoken = false;
-  const doSpeak = function () {
-    if (spoken) return;
-    spoken = true;
-    const utter = new SpeechSynthesisUtterance(clean);
-    utter.lang = 'vi-VN';
-    utter.rate = 0.96;
-    utter.pitch = 1.02;
-    const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
-    const viVoice = voices.find(function (v) { return v.lang && v.lang.toLowerCase().indexOf('vi') === 0; });
-    if (viVoice) {
-      utter.voice = viVoice;
-    } else {
-      showToast('Máy chưa có giọng tiếng Việt, đang đọc bằng giọng mặc định. Hãy tải giọng Tiếng Việt trong Google Text-to-Speech.');
-    }
-    utter.onerror = function (e) {
-      const code = e && e.error ? String(e.error) : 'không rõ';
-      showToast('Không đọc được câu trả lời (' + code + '). Kiểm tra âm lượng và Google Text-to-Speech.');
+  // 2) Dùng speechSynthesis nếu trình duyệt / WebView có hỗ trợ
+  if (window.speechSynthesis && typeof window.SpeechSynthesisUtterance === 'function') {
+    let spoken = false;
+    const doSpeak = function () {
+      if (spoken) return;
+      spoken = true;
+      try {
+        const utter = new SpeechSynthesisUtterance(clean);
+        utter.lang = 'vi-VN';
+        utter.rate = 0.96;
+        utter.pitch = 1.02;
+        const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+        const viVoice = voices.find(function (v) { return v.lang && v.lang.toLowerCase().indexOf('vi') === 0; });
+        if (viVoice) utter.voice = viVoice;
+        utter.onerror = function () {
+          htvSpeakViaAudioFallback(clean);
+        };
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.speak(utter);
+      } catch (_) {
+        htvSpeakViaAudioFallback(clean);
+      }
     };
-    window.speechSynthesis.cancel();
-    window.speechSynthesis.speak(utter);
-  };
 
-  // Trên Android, danh sách giọng tải chậm: chờ tối đa 1 giây rồi đọc
-  if (window.speechSynthesis.getVoices && window.speechSynthesis.getVoices().length === 0) {
-    window.speechSynthesis.onvoiceschanged = function () {
-      window.speechSynthesis.onvoiceschanged = null;
+    if (window.speechSynthesis.getVoices && window.speechSynthesis.getVoices().length === 0) {
+      window.speechSynthesis.onvoiceschanged = function () {
+        window.speechSynthesis.onvoiceschanged = null;
+        doSpeak();
+      };
+      setTimeout(doSpeak, 800);
+    } else {
       doSpeak();
-    };
-    setTimeout(doSpeak, 1000);
-  } else {
-    doSpeak();
+    }
+    return;
   }
+
+  // 3) Dự phòng cho Android WebView (khi window.speechSynthesis không tồn tại)
+  htvSpeakViaAudioFallback(clean);
 }
 
 function htvSpeakMessageByIndex(target, idx) {
@@ -2659,7 +2959,7 @@ function renderAiMessages(target) {
   const aiProfile = htvGetActiveAiProfile();
   const activeSubject = htvEnsureValidAiSubject();
 
-  let statusText = '🔑 Chưa cài đặt AI (chạm 5 lần để mở Phụ Huynh)';
+  let statusText = '🔑 Chưa cài đặt AI (chạm 5 lần thanh tiêu đề để cài)';
   if (htvAiMode === 'parent') {
     statusText = '👨‍👩‍👧 Giao nhiệm vụ cho ' + htvEscapeHtml(aiProfile.name) + ' (Lớp ' + aiProfile.grade + ')';
   } else if (hasAny) {
@@ -2685,7 +2985,6 @@ function renderAiMessages(target) {
       '<div class="flex flex-wrap items-center gap-1 shrink-0">' +
         modeBtn('tutor', '🎓 Học', 'bg-indigo-600 border-indigo-600 text-white') +
         modeBtn('code', '💻 Code', 'bg-amber-400 border-amber-400 text-slate-900') +
-        modeBtn('parent', '👨‍👩‍👧 Phụ Huynh', 'bg-orange-500 border-orange-500 text-white') +
         '<button type="button" onclick="htvToggleAutoSpeak()" class="px-2 py-1 rounded-lg border font-bold ' +
           (htvAutoSpeak ? 'bg-indigo-600 border-indigo-600 text-white' : 'bg-white border-slate-200 text-slate-700') + '">' +
           (htvAutoSpeak ? '🔊' : '🔇') +
@@ -2728,7 +3027,7 @@ function renderAiMessages(target) {
     : '';
 
   if (!list.length) {
-    const greeting = 'Chào ' + htvEscapeHtml(aiProfile.name) + ' (Lớp ' + aiProfile.grade + ')!';
+    const greeting = htvEscapeHtml(aiProfile.avatar || '🧒') + ' Chào ' + htvEscapeHtml(aiProfile.name) + ' (Lớp ' + aiProfile.grade + ')!';
     host.innerHTML =
       keyBanner +
       subjectTabsHtml +
@@ -3457,8 +3756,13 @@ async function initApp() {
   const codeEl = document.getElementById('task-family-code-input');
   if (codeEl && codeEl.parentElement) codeEl.parentElement.classList.add('hidden');
 
+  // Ẩn nút chuyển chế độ Phụ huynh trên giao diện chính (mở bằng chạm 5 lần thanh tiêu đề)
+  const parentRoleBtn = document.getElementById('role-btn-parent');
+  if (parentRoleBtn) parentRoleBtn.classList.add('hidden');
+
   setSyncStatus('Lưu trên máy này');
   htvApplyResponsiveLayout();
+  htvInjectFieldMicButtons();
 
   // Dữ liệu bài học đã được nạp trong index.html trước khi gọi initApp()
   renderLearnView();
