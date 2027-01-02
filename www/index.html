@@ -311,8 +311,9 @@ body{font-family:'Inter',sans-serif}
         <button type="button" onclick="clearChatHistory('main')" class="shrink-0 text-[11px] font-semibold px-3 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-100">🗑️ Xóa chat</button>
       </div>
       <form onsubmit="handleChatSubmit(event, 'main')" class="p-3 sm:p-4 bg-white border-t border-slate-200 flex items-center gap-2">
-        <input id="ai-input-main" type="text" placeholder="Nhập câu hỏi hoặc bài tập cho Gia sư AI..." class="flex-1 px-4 py-2.5 rounded-xl border border-slate-200 outline-none text-sm" required>
-        <button type="submit" class="px-5 py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-bold flex items-center gap-1.5"><i data-lucide="send" class="w-4 h-4"></i> Gửi</button>
+        <button type="button" id="ai-voice-btn-main" onclick="htvStartAiVoiceChat('main')" title="Nói chuyện trực tiếp với Gia sư AI" class="shrink-0 px-3.5 py-2.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 text-sm font-bold flex items-center gap-1.5">🎤 Nói</button>
+        <input id="ai-input-main" type="text" placeholder="Nhập hoặc bấm 🎤 nói chuyện trực tiếp với Gia sư AI..." class="flex-1 min-w-0 px-4 py-2.5 rounded-xl border border-slate-200 outline-none text-sm" required>
+        <button type="submit" class="shrink-0 px-5 py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-bold flex items-center gap-1.5"><i data-lucide="send" class="w-4 h-4"></i> Gửi</button>
       </form>
     </div>
   </section>
@@ -388,11 +389,35 @@ body{font-family:'Inter',sans-serif}
       <button onclick="clearChatHistory('drawer')" class="shrink-0 text-[11px] font-medium px-2.5 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-100">🗑️ Xóa chat</button>
     </div>
     <form onsubmit="handleChatSubmit(event, 'drawer')" class="p-3 bg-white border-t border-slate-100 flex items-center gap-2">
-      <input id="ai-input-drawer" type="text" placeholder="Nhập câu hỏi cho gia sư..." class="flex-1 px-3.5 py-2 rounded-xl border border-slate-200 outline-none text-sm" required>
+      <button type="button" id="ai-voice-btn-drawer" onclick="htvStartAiVoiceChat('drawer')" title="Nói chuyện trực tiếp" class="shrink-0 px-3 py-2.5 rounded-xl bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-bold">🎤</button>
+      <input id="ai-input-drawer" type="text" placeholder="Nhập hoặc nói chuyện với gia sư..." class="flex-1 min-w-0 px-3.5 py-2 rounded-xl border border-slate-200 outline-none text-sm" required>
       <button type="submit" class="p-2.5 rounded-xl bg-indigo-600 text-white"><i data-lucide="send" class="w-4 h-4"></i></button>
     </form>
   </div>
 </aside>
+
+<div id="api-keys-modal" class="fixed inset-0 bg-slate-900/50 z-50 hidden items-center justify-center p-4">
+  <div class="bg-white rounded-2xl max-w-md w-full shadow-2xl overflow-hidden">
+    <div class="p-4 bg-gradient-to-r from-indigo-600 to-purple-600 text-white flex items-center justify-between">
+      <h3 class="font-bold text-sm">🔑 Cài đặt API Key Gia sư AI</h3>
+      <button type="button" onclick="htvCloseApiKeysModal()" class="p-1.5 rounded-lg hover:bg-white/20">✕</button>
+    </div>
+    <form onsubmit="htvSaveApiKeysSubmit(event)" class="p-5 space-y-3.5">
+      <div>
+        <label class="block text-xs font-bold text-slate-600 mb-1">Groq API Key (ưu tiên phản hồi nhanh)</label>
+        <input id="cfg-groq-key" type="password" placeholder="gsk_..." class="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm">
+      </div>
+      <div>
+        <label class="block text-xs font-bold text-slate-600 mb-1">Gemini API Key</label>
+        <input id="cfg-gemini-key" type="password" placeholder="AIza..." class="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm">
+      </div>
+      <div class="flex items-center justify-end gap-2 pt-2">
+        <button type="button" onclick="htvCloseApiKeysModal()" class="px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold">Đóng</button>
+        <button type="submit" class="px-5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold">Lưu API Key</button>
+      </div>
+    </form>
+  </div>
+</div>
 
 <div id="celebration-banner" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 hidden items-center gap-2.5 bg-gradient-to-r from-amber-400 to-orange-500 text-white px-5 py-3 rounded-2xl shadow-2xl font-extrabold text-sm">
   <span>🎉 Xuất sắc! Bé đã hoàn thành nhiệm vụ và nhận thưởng <span id="celebration-stars">+5</span> ⭐</span>
@@ -803,10 +828,18 @@ function renderKidsSelector(containerId) {
   const host = document.getElementById(containerId || 'task-kid-selector') || document.getElementById('kids-list');
   if (!host) return;
   host.innerHTML = state.kids.map(function (kid) {
-    const active = kid.id === state.activeKidId; const safeId = htvEscapeAttr(kid.id);
+    const active = kid.id === state.activeKidId; const safeId = htvEscapeHtml(kid.id);
     const cls = active ? 'border-teal-600 bg-teal-50 text-teal-900' : 'border-slate-200 bg-white text-slate-700';
-    return '<div onclick="selectKidProfile('' + safeId + '')" class="shrink-0 inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer ' + cls + '"><span>' + htvEscapeHtml(kid.name) + ' Lớp ' + (Number(kid.grade) || 1) + ' • ' + (Number(kid.stars) || 0) + '⭐</span><button type="button" onclick="event.stopPropagation(); renameKidProfile('' + safeId + '')" class="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700">Sửa</button><button type="button" onclick="event.stopPropagation(); deleteKidProfile('' + safeId + '')" class="px-2 py-0.5 rounded-md bg-rose-50 border border-rose-200 text-rose-700">Xóa</button></div>';
+    return '<div data-kid-select="' + safeId + '" class="shrink-0 inline-flex items-center gap-2 px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer ' + cls + '"><span>' + htvEscapeHtml(kid.name) + ' Lớp ' + (Number(kid.grade) || 1) + ' • ' + (Number(kid.stars) || 0) + '⭐</span><button type="button" data-kid-rename="' + safeId + '" class="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700">Sửa</button><button type="button" data-kid-delete="' + safeId + '" class="px-2 py-0.5 rounded-md bg-rose-50 border border-rose-200 text-rose-700">Xóa</button></div>';
   }).join('');
+  host.onclick = function (ev) {
+    const delBtn = ev.target.closest('[data-kid-delete]');
+    if (delBtn) { ev.stopPropagation(); deleteKidProfile(delBtn.getAttribute('data-kid-delete')); return; }
+    const renBtn = ev.target.closest('[data-kid-rename]');
+    if (renBtn) { ev.stopPropagation(); renameKidProfile(renBtn.getAttribute('data-kid-rename')); return; }
+    const sel = ev.target.closest('[data-kid-select]');
+    if (sel) { selectKidProfile(sel.getAttribute('data-kid-select')); }
+  };
 }
 
 /* === THỜI KHÓA BIỂU: CỘT ĐẦU CHỈ 2 DÒNG SÁNG & CHIỀU + SỬA TRỰC TIẾP + NHẬP GIỌNG NÓI === */
@@ -1208,7 +1241,64 @@ async function htvPushParentMissionsToCloud(scopeKey, missionsArr) { const cfg =
 async function htvPullParentMissionsFromCloud() { const cfg = htvGetSupabaseMissionConfig(); if (!cfg) return false; try { const res = await fetch(cfg.url + '/rest/v1/' + HTV_SB_TABLE + '?family_code=eq.' + encodeURIComponent(cfg.familyCode) + '&mission_date=eq.' + encodeURIComponent(htvTodayKey()) + '&select=scope_key,missions', { headers: { apikey: cfg.anonKey, Authorization: 'Bearer ' + cfg.anonKey } }); if (!res.ok) return false; const rows = await res.json(); const all = htvLoadAllParentMissions(); all[htvTodayKey()] = {}; rows.forEach(function (r) { if (r && r.scope_key && Array.isArray(r.missions) && r.missions.length) all[htvTodayKey()][r.scope_key] = r.missions; }); htvSaveAllParentMissions(all); return true; } catch (_) { return false; } }
 function htvRequireParentPin(onOk) { const entered = window.prompt('🔒 Nhập mã PIN Phụ huynh:'); if (entered === null) return; if (entered.trim() !== getParentPin()) { showToast('Sai mã PIN phụ huynh!'); return; } onOk(); }
 function htvSetAiMode(nextMode) { htvAiMode = nextMode === 'parent' ? 'parent' : 'tutor'; renderAiMessages('main'); renderAiMessages('drawer'); }
-function htvOpenApiKeysModal() { showToast('Mở cài đặt API key trong bản gốc.'); }
+let htvAiVoiceRec = null;
+let htvAiVoiceTarget = null;
+function htvOpenApiKeysModal() {
+  const m = document.getElementById('api-keys-modal');
+  const g = document.getElementById('cfg-groq-key');
+  const gm = document.getElementById('cfg-gemini-key');
+  if (g) g.value = getGroqApiKey();
+  if (gm) gm.value = getGeminiApiKey();
+  if (m) { m.classList.remove('hidden'); m.classList.add('flex'); }
+}
+function htvCloseApiKeysModal() {
+  const m = document.getElementById('api-keys-modal');
+  if (m) { m.classList.add('hidden'); m.classList.remove('flex'); }
+}
+function htvSaveApiKeysSubmit(ev) {
+  ev.preventDefault();
+  const g = htvNormalizeKey((document.getElementById('cfg-groq-key') || {}).value || '');
+  const gm = htvNormalizeKey((document.getElementById('cfg-gemini-key') || {}).value || '');
+  try {
+    if (g) localStorage.setItem(HTV_GROQ_KEY_STORAGE, g); else localStorage.removeItem(HTV_GROQ_KEY_STORAGE);
+    if (gm) localStorage.setItem(HTV_GEMINI_KEY_STORAGE, gm); else localStorage.removeItem(HTV_GEMINI_KEY_STORAGE);
+  } catch (_) {}
+  htvCloseApiKeysModal();
+  renderAiMessages('main');
+  renderAiMessages('drawer');
+  showToast('Đã lưu cài đặt API Key.');
+}
+function htvStartAiVoiceChat(target) {
+  const mode = target === 'drawer' ? 'drawer' : 'main';
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { showToast('Trình duyệt không hỗ trợ nhận diện giọng nói.'); return; }
+  if (htvAiVoiceRec) { try { htvAiVoiceRec.stop(); } catch (_) {} htvAiVoiceRec = null; }
+  const rec = new SR();
+  rec.lang = 'vi-VN';
+  rec.interimResults = false;
+  rec.maxAlternatives = 1;
+  htvAiVoiceTarget = mode;
+  htvAiVoiceRec = rec;
+  const btn = document.getElementById(mode === 'drawer' ? 'ai-voice-btn-drawer' : 'ai-voice-btn-main');
+  if (btn) btn.classList.add('bg-rose-600', 'text-white', 'border-rose-600', 'animate-pulse');
+  showToast('Đang nghe câu hỏi của bạn...');
+  rec.onresult = function (ev) {
+    const transcript = ((ev && ev.results && ev.results[0] && ev.results[0][0] && ev.results[0][0].transcript) || '').trim();
+    const inp = document.getElementById(mode === 'drawer' ? 'ai-input-drawer' : 'ai-input-main');
+    if (inp && transcript) {
+      inp.value = transcript;
+      htvAutoSpeak = true;
+      sendMessageToGemini(transcript, mode);
+    }
+  };
+  rec.onerror = function () { showToast('Không nghe rõ, hãy thử lại.'); };
+  rec.onend = function () {
+    htvAiVoiceRec = null;
+    htvAiVoiceTarget = null;
+    if (btn) btn.classList.remove('bg-rose-600', 'text-white', 'border-rose-600', 'animate-pulse');
+  };
+  rec.start();
+}
 function htvOpenParentMenu() { htvRequireParentPin(function () { htvExportBackupJson(); }); }
 function htvHandleParentSecretTap() { htvParentTapCount += 1; if (htvParentTapTimer) clearTimeout(htvParentTapTimer); if (htvParentTapCount >= 5) { htvParentTapCount = 0; htvOpenParentMenu(); return; } htvParentTapTimer = setTimeout(function () { htvParentTapCount = 0; }, 2200); }
 function htvBindHeaderParentTap() { const header = document.querySelector('header'); if (header && !header.dataset.htvPinBound) { header.dataset.htvPinBound = '1'; header.addEventListener('click', function (ev) { if (!ev.target.closest('button,a,input,select')) htvHandleParentSecretTap(); }); } }
@@ -1223,7 +1313,7 @@ function renderAiMessages(target) {
   htvSaveChatHistory(); const mode = target === 'drawer' ? 'drawer' : 'main';
   const host = document.getElementById(mode === 'drawer' ? 'ai-messages-drawer' : 'ai-messages-main'); if (!host) return;
   const list = htvGetActiveChatList(mode); const providers = htvGetConfiguredProviderNames(); const aiProfile = htvGetActiveAiProfile(); const sub = htvEnsureValidAiSubject();
-  const banner = '<div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs bg-emerald-50 border-emerald-200 text-emerald-800"><span onclick="htvHandleParentSecretTap()" class="cursor-pointer font-medium">' + (providers.length ? '✅ AI: ' + providers.join(', ') : '🔑 Chưa cài AI (chạm 5 lần)') + '</span><div class="flex gap-1"><button type="button" onclick="htvSetAiMode('tutor')" class="px-2 py-1 rounded-lg bg-indigo-600 text-white font-bold">🎓 Học</button><button type="button" onclick="htvSetAiMode('parent')" class="px-2 py-1 rounded-lg bg-orange-500 text-white font-bold">👨‍👩‍👧</button><button type="button" onclick="htvToggleAutoSpeak()" class="px-2 py-1 rounded-lg bg-white border font-bold">' + (htvAutoSpeak ? '🔊' : '🔇') + '</button></div></div>';
+  const banner = '<div class="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl border text-xs bg-emerald-50 border-emerald-200 text-emerald-800"><span onclick="htvHandleParentSecretTap()" class="cursor-pointer font-medium">' + (providers.length ? '✅ AI: ' + providers.join(', ') : '🔑 Chưa cài AI') + '</span><div class="flex flex-wrap gap-1"><button type="button" onclick="htvOpenApiKeysModal()" class="px-2 py-1 rounded-lg bg-slate-800 text-white font-bold">🔑 Key</button><button type="button" onclick="htvSetAiMode(\'tutor\')" class="px-2 py-1 rounded-lg bg-indigo-600 text-white font-bold">🎓 Học</button><button type="button" onclick="htvSetAiMode(\'parent\')" class="px-2 py-1 rounded-lg bg-orange-500 text-white font-bold">👨‍👩‍👧</button><button type="button" onclick="htvToggleAutoSpeak()" class="px-2 py-1 rounded-lg bg-white border font-bold">' + (htvAutoSpeak ? '🔊 Tự đọc' : '🔇 Tắt đọc') + '</button></div></div>';
   if (!list.length) { host.innerHTML = banner + '<div class="bg-white border border-slate-200 rounded-2xl p-4 text-sm text-slate-700">Chào <strong>' + htvEscapeHtml(aiProfile.name) + ' (Lớp ' + aiProfile.grade + ')</strong> • Môn <strong>' + htvEscapeHtml(sub.label) + '</strong>. Hỏi mình bất kỳ bài nào nhé!</div>'; return; }
   host.innerHTML = banner + list.map(function (m, idx) {
     if (m.role === 'user') return '<div class="flex justify-end"><div class="max-w-[85%] px-3.5 py-2.5 rounded-2xl bg-indigo-600 text-white text-sm">' + htvEscapeHtml(m.text) + '</div></div>';
@@ -1239,13 +1329,13 @@ async function sendMessageToGemini(text, target) {
   const list = htvGetActiveChatList(mode); const aiProfile = htvGetActiveAiProfile();
   if (htvAiMode === 'parent') { list.push({ role: 'user', text: clean }); htvSaveTodayParentMission(clean); await htvPushParentMissionsToCloud(htvGetMissionScopeKey(), htvGetTodayParentMissions()); list.push({ role: 'bot', text: 'Đã lưu nhiệm vụ hôm nay cho **' + aiProfile.name + '**: ' + clean }); renderAiMessages(mode); return; }
   const groqKey = getGroqApiKey(), geminiKey = getGeminiApiKey();
-  if (!groqKey && !geminiKey) { showToast('Chưa cài đặt API Key AI.'); return; }
+  if (!groqKey && !geminiKey) { htvOpenApiKeysModal(); showToast('Vui lòng nhập API Key Groq hoặc Gemini.'); return; }
   list.push({ role: 'user', text: clean }); const botIdx = list.push({ role: 'bot', text: 'Đang suy nghĩ...' }) - 1; renderAiMessages(mode);
   try {
     let reply = '';
     if (groqKey) { const r = await fetch(HTV_GROQ_ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + groqKey }, body: JSON.stringify({ model: HTV_GROQ_MODELS[0], messages: [{ role: 'user', content: clean }], temperature: 0.4, max_tokens: 1200 }) }); const d = await r.json(); reply = (d && d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content) || ''; }
     else if (geminiKey) { const r = await fetch(HTV_GEMINI_ENDPOINT, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': geminiKey }, body: JSON.stringify({ model: HTV_GEMINI_MODELS[0], input: clean }) }); const d = await r.json(); reply = (d && d.output_text) || ''; }
-    list[botIdx] = { role: 'bot', text: String(reply || 'Không nhận được phản hồi từ AI.').trim() };
+    const finalReply = String(reply || 'Không nhận được phản hồi từ AI.').trim(); list[botIdx] = { role: 'bot', text: finalReply }; if (htvAutoSpeak && reply) htvSpeakText(finalReply);
   } catch (err) { list[botIdx] = { role: 'bot', text: 'Lỗi kết nối AI: ' + ((err && err.message) || err) }; }
   renderAiMessages(mode);
 }
