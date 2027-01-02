@@ -241,7 +241,6 @@ body{font-family:'Inter',sans-serif}
 
     <div id="task-list-container" class="grid grid-cols-1 md:grid-cols-2 gap-3.5"></div>
 
-    <!-- Cửa hàng đổi sao mini -->
     <div class="bg-white rounded-2xl border border-amber-200 shadow-sm p-4 space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h3 class="text-sm font-extrabold text-amber-900">🎁 Đổi sao nhận quà</h3>
@@ -265,7 +264,7 @@ body{font-family:'Inter',sans-serif}
       <div class="flex flex-wrap items-center gap-2 bg-white/15 p-2.5 rounded-xl border border-white/20">
         <span class="text-xs font-semibold">Bé đang chọn:</span>
         <span id="tkb-active-kid-badge" class="px-3 py-1 rounded-lg bg-white text-slate-900 text-xs font-extrabold">An Phú • Lớp 3</span>
-        <button type="button" onclick="syncFamilyDataToCloud().then(()=>showToast('Đã đồng bộ TKB.')).catch(()=>showToast('Lỗi đồng bộ TKB.'))" class="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-bold">Đẩy TKB lên cloud</button>
+        <button type="button" onclick="syncFamilyDataToCloud().then(()=>showToast('Đã đồng bộ TKB lên cloud.')).catch(()=>showToast('Lỗi đồng bộ TKB.'))" class="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-bold">Đẩy TKB lên cloud</button>
       </div>
     </div>
 
@@ -409,12 +408,13 @@ body{font-family:'Inter',sans-serif}
   };
 </script>
 <script>
-/* === HTV_APP_FULL + NEW FEATURES (BOOKMARKS, STATS, REWARDS, BACKUP/RESTORE, NET BADGE) === */
+/* === HTV_APP_FULL + SUPABASE htv_family_state SYNC === */
 window.HTV_APP_LOADED = true;
 const HTV_MAX_KIDS = 5;
 const HTV_STORAGE_KEY = 'HTV_STATE_V1';
 const HTV_BOOKMARKS_KEY = 'HTV_BOOKMARKS_V1';
 const HTV_DAYS = ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ nhật'];
+const HTV_FAMILY_STATE_TABLE = 'htv_family_state';
 
 window.state = window.state || {
   level: 'tieuhoc',
@@ -428,6 +428,7 @@ window.state = window.state || {
   categoryFilter: 'all',
   onlyBookmarked: false,
   activeKidId: 'kid-1',
+  updatedAt: 0,
   kids: [
     { id: 'kid-1', name: 'An Phú', grade: 3, stars: 0 },
     { id: 'kid-2', name: 'HUY ANH', grade: 6, stars: 0 }
@@ -486,11 +487,21 @@ function htvUpdateNetBadge() {
     ? 'hidden lg:inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200'
     : 'hidden lg:inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-amber-50 text-amber-800 border border-amber-200';
 }
-window.addEventListener('online', function () { htvUpdateNetBadge(); showToast('Đã có kết nối mạng.'); });
-window.addEventListener('offline', function () { htvUpdateNetBadge(); showToast('Đang ở chế độ Offline (dữ liệu vẫn lưu cục bộ).'); });
+window.addEventListener('online', function () {
+  htvUpdateNetBadge();
+  showToast('Đã có kết nối mạng, đang đồng bộ...');
+  loadSyncedFamilyData().then(function () { return syncFamilyDataToCloud(); }).catch(function () {});
+});
+window.addEventListener('offline', function () {
+  htvUpdateNetBadge();
+  setSyncStatus('Offline (lưu cục bộ)');
+  showToast('Đang ở chế độ Offline (dữ liệu vẫn lưu cục bộ).');
+});
 
 /* === LƯU TRỮ & SAO LƯU / KHÔI PHỤC === */
 function saveState() {
+  const now = Date.now();
+  state.updatedAt = Math.max(Number(state.updatedAt) || 0, now);
   try {
     localStorage.setItem(HTV_STORAGE_KEY, JSON.stringify({
       familyCode: state.familyCode,
@@ -500,7 +511,7 @@ function saveState() {
       tasks: state.tasks,
       timetable: state.timetable,
       rewards: state.rewards,
-      updatedAt: Date.now()
+      updatedAt: state.updatedAt
     }));
   } catch (_) {}
 }
@@ -516,6 +527,7 @@ function loadLocalState() {
     if (Array.isArray(parsed.timetable)) state.timetable = parsed.timetable;
     if (Array.isArray(parsed.rewards) && parsed.rewards.length) state.rewards = parsed.rewards;
     if (parsed.activeKidId) state.activeKidId = parsed.activeKidId;
+    if (parsed.updatedAt) state.updatedAt = Number(parsed.updatedAt) || 0;
   } catch (_) {}
 }
 function htvExportBackupJson() {
@@ -528,7 +540,8 @@ function htvExportBackupJson() {
         kids: state.kids,
         tasks: state.tasks,
         timetable: state.timetable,
-        rewards: state.rewards
+        rewards: state.rewards,
+        updatedAt: state.updatedAt
       },
       bookmarks: htvLoadBookmarks(),
       chat: JSON.parse(localStorage.getItem('HTV_AI_CHAT_V1') || '{}'),
@@ -566,6 +579,7 @@ function htvHandleBackupFile(ev) {
       if (Array.isArray(s.rewards)) state.rewards = s.rewards;
       if (s.familyCode) state.familyCode = String(s.familyCode).toUpperCase();
       state.activeKidId = state.kids[0].id;
+      state.updatedAt = Date.now();
       saveState();
       if (Array.isArray(data.bookmarks)) localStorage.setItem(HTV_BOOKMARKS_KEY, JSON.stringify(data.bookmarks));
       if (data.chat && typeof data.chat === 'object') {
@@ -683,17 +697,164 @@ function htvEnsureKidsState() {
 }
 function setSyncStatus(text) {
   const el = document.getElementById('task-sync-status');
-  if (el) el.innerHTML = '<span class="w-2 h-2 rounded-full bg-slate-300"></span> ' + htvEscapeHtml(text || 'Lưu trên máy này');
+  if (el) el.innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-200"></span> ' + htvEscapeHtml(text || 'Đã đồng bộ cloud');
 }
-async function syncFamilyDataToCloud() { saveState(); setSyncStatus('Lưu trên máy này'); }
-async function loadSyncedFamilyData() { setSyncStatus('Lưu trên máy này'); renderKidsSelector('task-kid-selector'); renderTasksView(); renderTimetableView(); }
-function startSupabaseFamilySync() {}
-async function applyFamilySyncCode() { saveState(); setSyncStatus('Lưu trên máy này'); showToast('Dữ liệu đang lưu trực tiếp trên máy này.'); }
+
+/* === ĐỒNG BỘ SUPABASE htv_family_state === */
+let htvFamilySyncTimer = null;
+let htvFamilySyncInFlight = false;
+
+function htvGetFamilyStateConfig() {
+  const cfg = htvGetSupabaseMissionConfig();
+  if (!cfg) return null;
+  const input = document.getElementById('task-family-code-input');
+  const rawCode = (input && input.value) || state.familyCode || 'GIADINH123';
+  const familyCode = String(rawCode).trim().toUpperCase() || 'GIADINH123';
+  state.familyCode = familyCode;
+  return { url: cfg.url, anonKey: cfg.anonKey, familyCode: familyCode };
+}
+
+async function syncFamilyDataToCloud() {
+  htvEnsureKidsState();
+  saveState();
+  const cfg = htvGetFamilyStateConfig();
+  if (!cfg || navigator.onLine === false) {
+    setSyncStatus('Lưu trên máy này');
+    return false;
+  }
+  const payload = {
+    kids: state.kids,
+    tasks: state.tasks,
+    timetable: state.timetable,
+    rewards: state.rewards,
+    activeKidId: state.activeKidId,
+    updatedAt: Number(state.updatedAt) || Date.now()
+  };
+  try {
+    const res = await fetch(cfg.url + '/rest/v1/' + HTV_FAMILY_STATE_TABLE + '?on_conflict=family_code', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        apikey: cfg.anonKey,
+        Authorization: 'Bearer ' + cfg.anonKey,
+        Prefer: 'resolution=merge-duplicates'
+      },
+      body: JSON.stringify([{
+        family_code: cfg.familyCode,
+        payload: payload,
+        updated_at: new Date(payload.updatedAt).toISOString()
+      }])
+    });
+    if (!res.ok) {
+      setSyncStatus('Lỗi đồng bộ cloud');
+      return false;
+    }
+    setSyncStatus('Đã đồng bộ cloud');
+    return true;
+  } catch (_) {
+    setSyncStatus('Lưu trên máy này');
+    return false;
+  }
+}
+
+async function loadSyncedFamilyData() {
+  if (htvFamilySyncInFlight) return false;
+  const cfg = htvGetFamilyStateConfig();
+  if (!cfg || navigator.onLine === false) {
+    setSyncStatus('Lưu trên máy này');
+    renderKidsSelector('task-kid-selector');
+    renderTasksView();
+    renderTimetableView();
+    return false;
+  }
+  htvFamilySyncInFlight = true;
+  try {
+    const res = await fetch(
+      cfg.url + '/rest/v1/' + HTV_FAMILY_STATE_TABLE + '?family_code=eq.' + encodeURIComponent(cfg.familyCode) + '&select=payload,updated_at',
+      { headers: { apikey: cfg.anonKey, Authorization: 'Bearer ' + cfg.anonKey } }
+    );
+    if (!res.ok) {
+      setSyncStatus('Lưu trên máy này');
+      return false;
+    }
+    const rows = await res.json();
+    const row = Array.isArray(rows) && rows[0];
+    if (row && row.payload && typeof row.payload === 'object') {
+      const p = row.payload;
+      const remoteTs = Number(p.updatedAt) || (row.updated_at ? Date.parse(row.updated_at) : 0) || 0;
+      const localTs = Number(state.updatedAt) || 0;
+      if (remoteTs >= localTs) {
+        if (Array.isArray(p.kids) && p.kids.length) state.kids = p.kids;
+        if (Array.isArray(p.tasks)) state.tasks = p.tasks;
+        if (Array.isArray(p.timetable)) state.timetable = p.timetable;
+        if (Array.isArray(p.rewards) && p.rewards.length) state.rewards = p.rewards;
+        if (p.activeKidId && state.kids.some(function (k) { return k.id === p.activeKidId; })) {
+          state.activeKidId = p.activeKidId;
+        } else if (state.kids.length) {
+          state.activeKidId = state.kids[0].id;
+        }
+        state.updatedAt = remoteTs || Date.now();
+        try {
+          localStorage.setItem(HTV_STORAGE_KEY, JSON.stringify({
+            familyCode: state.familyCode,
+            roleMode: state.roleMode,
+            activeKidId: state.activeKidId,
+            kids: state.kids,
+            tasks: state.tasks,
+            timetable: state.timetable,
+            rewards: state.rewards,
+            updatedAt: state.updatedAt
+          }));
+        } catch (_) {}
+      }
+    }
+    setSyncStatus('Đã đồng bộ cloud');
+    renderKidsSelector('task-kid-selector');
+    renderTasksView();
+    renderTimetableView();
+    return true;
+  } catch (_) {
+    setSyncStatus('Lưu trên máy này');
+    return false;
+  } finally {
+    htvFamilySyncInFlight = false;
+  }
+}
+
+function startSupabaseFamilySync() {
+  if (htvFamilySyncTimer) clearInterval(htvFamilySyncTimer);
+  loadSyncedFamilyData().catch(function () {});
+  htvFamilySyncTimer = setInterval(function () {
+    if (document.hidden) return;
+    loadSyncedFamilyData().catch(function () {});
+  }, 15000);
+  if (!startSupabaseFamilySync._bound) {
+    startSupabaseFamilySync._bound = true;
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) loadSyncedFamilyData().catch(function () {});
+    });
+  }
+}
+
+async function applyFamilySyncCode() {
+  const input = document.getElementById('task-family-code-input');
+  const nextCode = String((input && input.value) || '').trim().toUpperCase() || 'GIADINH123';
+  state.familyCode = nextCode;
+  if (input) input.value = nextCode;
+  saveState();
+  const pulled = await loadSyncedFamilyData();
+  if (!pulled) {
+    await syncFamilyDataToCloud();
+  }
+  showToast('Đã đồng bộ mã gia đình ' + nextCode + '.');
+}
+
 function htvPersistAndSync(toastMessage) {
   saveState();
   renderKidsSelector('task-kid-selector');
   renderTasksView();
   renderTimetableView();
+  syncFamilyDataToCloud().catch(function () {});
   if (toastMessage) showToast(toastMessage);
 }
 
@@ -1224,7 +1385,7 @@ function renderAdvancedView() {
   host.innerHTML = items.map(function (x) { return '<div class="bg-white rounded-2xl border border-slate-200 p-5 space-y-2"><div class="text-xs font-bold text-amber-700">' + htvEscapeHtml(x.level || 'Nâng cao') + '</div><div class="font-bold text-slate-800">' + htvEscapeHtml(x.title || x.problem || '') + '</div></div>'; }).join('');
 }
 
-/* === KHÓA API, CHAT, MIC, TTS (GIỮ NGUYÊN TỪ BẢN CŨ) === */
+/* === KHÓA API, CHAT, MIC, TTS === */
 const HTV_GEMINI_KEY_STORAGE = 'HTV_GEMINI_API_KEY', HTV_GROQ_KEY_STORAGE = 'HTV_GROQ_API_KEY', HTV_OPENROUTER_KEY_STORAGE = 'HTV_OPENROUTER_API_KEY', HTV_MISTRAL_KEY_STORAGE = 'HTV_MISTRAL_API_KEY', HTV_GITHUB_KEY_STORAGE = 'HTV_GITHUB_MODELS_KEY', HTV_GITHUB_REPO_TOKEN_STORAGE = 'HTV_GITHUB_REPO_TOKEN', HTV_CF_ACCOUNT_STORAGE = 'HTV_CF_ACCOUNT_ID', HTV_CF_TOKEN_STORAGE = 'HTV_CF_API_TOKEN', HTV_LAST_GH_REPO_KEY = 'HTV_LAST_GH_REPO', HTV_LAST_GH_PATH_KEY = 'HTV_LAST_GH_PATH';
 const HTV_GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/interactions', HTV_GROQ_ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions', HTV_OPENROUTER_ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions', HTV_MISTRAL_ENDPOINT = 'https://api.mistral.ai/v1/chat/completions', HTV_GITHUB_ENDPOINT = 'https://models.github.ai/inference/chat/completions';
 const HTV_GROQ_MODELS = ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-120b'], HTV_GEMINI_MODELS = ['gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-3.1-flash-lite'], HTV_OPENROUTER_MODELS = ['openai/gpt-oss-120b:free', 'openai/gpt-oss-20b:free', 'meta-llama/llama-3.3-70b-instruct:free', 'openrouter/free'], HTV_MISTRAL_MODELS_TUTOR = ['mistral-small-latest', 'codestral-latest'], HTV_MISTRAL_MODELS_CODE = ['codestral-latest', 'mistral-small-latest'], HTV_GITHUB_MODELS = ['openai/gpt-4.1-mini', 'openai/gpt-4o-mini'], HTV_CLOUDFLARE_MODELS = ['@cf/meta/llama-3.1-8b-instruct', '@cf/meta/llama-3.3-70b-instruct-fp8-fast'], HTV_AI_TIMEOUT_MS = 12000;
@@ -1276,7 +1437,8 @@ function htvGetTodayParentMissions() { const all = htvLoadAllParentMissions(); c
 function htvSaveTodayParentMission(text) {
   const all = htvLoadAllParentMissions(); const today = htvTodayKey(); const scope = htvGetMissionScopeKey();
   all[today] = all[today] || {}; all[today][scope] = all[today][scope] || []; all[today][scope].push(text); htvSaveAllParentMissions(all);
-  state.tasks.unshift({ id: 'pm_' + Date.now(), title: text, category: 'Học tập', kidId: state.activeKidId, done: false, stars: 1 }); saveState();
+  state.tasks.unshift({ id: 'pm_' + Date.now(), title: text, category: 'Học tập', kidId: state.activeKidId, done: false, stars: 1 });
+  htvPersistAndSync();
 }
 function htvClearTodayParentMissions() { const all = htvLoadAllParentMissions(); const t = htvTodayKey(); const s = htvGetMissionScopeKey(); if (all[t] && all[t][s]) { delete all[t][s]; htvSaveAllParentMissions(all); } }
 function htvGetSupabaseMissionConfig() {
@@ -1495,9 +1657,11 @@ async function initApp() {
   setTaskRoleMode(state.roleMode || 'kid'); setTaskStatusFilter(state.statusFilter || 'pending');
   renderTimetableView(); renderAiMessages('main');
   const dueEl = document.getElementById('task-due-input'); if (dueEl && dueEl.parentElement) dueEl.parentElement.classList.add('hidden');
-  const codeEl = document.getElementById('task-family-code-input'); if (codeEl && codeEl.parentElement) codeEl.parentElement.classList.add('hidden');
-  setSyncStatus('Lưu trên máy này');
+  const codeEl = document.getElementById('task-family-code-input'); if (codeEl && codeEl.value) state.familyCode = String(codeEl.value).trim().toUpperCase() || state.familyCode;
+  if (codeEl) codeEl.value = state.familyCode;
+  setSyncStatus('Đang đồng bộ...');
   renderLearnView(); switchTab('learn');
+  startSupabaseFamilySync();
   if (window.lucide && typeof window.lucide.createIcons === 'function') window.lucide.createIcons();
 }
 </script>
