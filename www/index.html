@@ -60,10 +60,11 @@ body{font-family:'Inter',sans-serif}
       </div>
     </div>
     <nav class="hidden md:flex items-center bg-slate-100 p-1 rounded-xl gap-1">
-      <button onclick="switchTab('learn')" id="nav-learn" class="nav-btn px-4 py-2 rounded-lg text-sm font-semibold transition-all flex items-center gap-2 bg-white text-blue-700 shadow-sm"><i data-lucide="book-open" class="w-4 h-4"></i> Kiến thức & Luyện tập</button>
-      <button onclick="switchTab('advanced')" id="nav-advanced" class="nav-btn px-4 py-2 rounded-lg text-sm font-semibold transition-all flex items-center gap-2 text-slate-600"><i data-lucide="trophy" class="w-4 h-4"></i> Nâng cao & HSG</button>
-      <button onclick="switchTab('tasks')" id="nav-tasks" class="nav-btn px-4 py-2 rounded-lg text-sm font-semibold transition-all flex items-center gap-2 text-slate-600"><i data-lucide="list-checks" class="w-4 h-4"></i> Nhiệm vụ của bé</button>
-      <button onclick="switchTab('timetable')" id="nav-timetable" class="nav-btn px-4 py-2 rounded-lg text-sm font-semibold transition-all flex items-center gap-2 text-slate-600"><i data-lucide="calendar-days" class="w-4 h-4"></i> Thời khóa biểu</button>
+      <button onclick="switchTab('learn')" id="nav-learn" class="nav-btn px-3.5 py-2 rounded-lg text-sm font-semibold transition-all flex items-center gap-2 bg-white text-blue-700 shadow-sm"><i data-lucide="book-open" class="w-4 h-4"></i> Kiến thức & Luyện tập</button>
+      <button onclick="switchTab('advanced')" id="nav-advanced" class="nav-btn px-3.5 py-2 rounded-lg text-sm font-semibold transition-all flex items-center gap-2 text-slate-600"><i data-lucide="trophy" class="w-4 h-4"></i> Nâng cao & HSG</button>
+      <button onclick="switchTab('tasks')" id="nav-tasks" class="nav-btn px-3.5 py-2 rounded-lg text-sm font-semibold transition-all flex items-center gap-2 text-slate-600"><i data-lucide="list-checks" class="w-4 h-4"></i> Nhiệm vụ của bé</button>
+      <button onclick="switchTab('timetable')" id="nav-timetable" class="nav-btn px-3.5 py-2 rounded-lg text-sm font-semibold transition-all flex items-center gap-2 text-slate-600"><i data-lucide="calendar-days" class="w-4 h-4"></i> Thời khóa biểu</button>
+      <button onclick="switchTab('ai')" id="nav-ai" class="nav-btn px-3.5 py-2 rounded-lg text-sm font-semibold transition-all flex items-center gap-2 text-slate-600"><i data-lucide="bot" class="w-4 h-4"></i> Gia sư AI</button>
     </nav>
     <div class="flex items-center gap-2">
       <span id="net-status-badge" class="hidden lg:inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">● Online</span>
@@ -315,6 +316,30 @@ body{font-family:'Inter',sans-serif}
       <div class="rounded-xl bg-white border border-emerald-100 p-3 text-center text-xs text-emerald-800 italic">“Đi một ngày đàng, học một sàng khôn.”<br><span class="not-italic text-[10px] text-slate-500">Tục ngữ</span></div>
     </div>
   </section>
+
+  <section id="view-ai" class="hidden animate-fade-in space-y-4">
+    <div class="bg-gradient-to-r from-indigo-600 to-purple-600 rounded-2xl p-5 text-white shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div>
+        <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/20 text-xs font-bold mb-1.5"><i data-lucide="bot" class="w-3.5 h-3.5"></i> Không gian học tập toàn màn hình</div>
+        <h2 class="text-2xl font-extrabold">Gia sư AI</h2>
+        <p class="text-white/90 text-sm mt-0.5">Gợi ý tư duy từng bước, giải thích bài tập và nhận nhiệm vụ bố mẹ giao.</p>
+      </div>
+      <div id="ai-subject-pills-main" class="flex flex-wrap gap-1.5"></div>
+    </div>
+
+    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col min-h-[62vh] max-h-[75vh]">
+      <div id="ai-messages-main" class="flex-1 overflow-y-auto p-4 sm:p-6 space-y-3 bg-slate-50"></div>
+      <div class="px-4 py-2 bg-white border-t border-slate-100 flex gap-1.5 overflow-x-auto no-scrollbar">
+        <button type="button" onclick="sendQuickPrompt('Gợi ý bước đầu để em giải bài này nhé!', false)" class="shrink-0 text-[11px] font-semibold px-3 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-100">🧭 Gợi ý bước đầu</button>
+        <button type="button" onclick="sendQuickPrompt('Giải thích bài học này ngắn gọn dễ hiểu hơn ạ!', false)" class="shrink-0 text-[11px] font-semibold px-3 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-100">💡 Giải thích lại</button>
+        <button type="button" onclick="clearChatHistory('main')" class="shrink-0 text-[11px] font-semibold px-3 py-1 rounded-full bg-rose-50 text-rose-700 border border-rose-100">🗑️ Xóa chat</button>
+      </div>
+      <form onsubmit="handleChatSubmit(event, 'main')" class="p-3 sm:p-4 bg-white border-t border-slate-200 flex items-center gap-2">
+        <input id="ai-input-main" type="text" placeholder="Nhập câu hỏi hoặc bài tập cho Gia sư AI..." class="flex-1 px-4 py-2.5 rounded-xl border border-slate-200 outline-none text-sm" required>
+        <button type="submit" class="px-5 py-2.5 rounded-xl bg-indigo-600 text-white text-sm font-bold flex items-center gap-1.5"><i data-lucide="send" class="w-4 h-4"></i> Gửi</button>
+      </form>
+    </div>
+  </section>
 </main>
 
 <nav class="md:hidden fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 z-30 flex items-center justify-around py-2 px-1 shadow-lg">
@@ -322,6 +347,7 @@ body{font-family:'Inter',sans-serif}
   <button onclick="switchTab('advanced')" id="mnav-advanced" class="mnav-btn flex flex-col items-center gap-1 px-2 py-1.5 rounded-xl text-slate-500 font-medium"><i data-lucide="trophy" class="w-5 h-5"></i><span class="text-[10px]">Nâng cao</span></button>
   <button onclick="switchTab('tasks')" id="mnav-tasks" class="mnav-btn flex flex-col items-center gap-1 px-2 py-1.5 rounded-xl text-slate-500 font-medium"><i data-lucide="list-checks" class="w-5 h-5"></i><span class="text-[10px]">Nhiệm vụ</span></button>
   <button onclick="switchTab('timetable')" id="mnav-timetable" class="mnav-btn flex flex-col items-center gap-1 px-2 py-1.5 rounded-xl text-slate-500 font-medium"><i data-lucide="calendar-days" class="w-5 h-5"></i><span class="text-[10px]">TKB</span></button>
+  <button onclick="switchTab('ai')" id="mnav-ai" class="mnav-btn flex flex-col items-center gap-1 px-2 py-1.5 rounded-xl text-slate-500 font-medium"><i data-lucide="bot" class="w-5 h-5"></i><span class="text-[10px]">Gia sư</span></button>
 </nav>
 
 <div id="zalo-task-modal" class="fixed inset-0 bg-slate-900/50 z-50 hidden items-center justify-center p-4">
@@ -408,7 +434,7 @@ body{font-family:'Inter',sans-serif}
   };
 </script>
 <script>
-/* === HTV_APP_FULL + SUPABASE htv_family_state SYNC === */
+/* === HTV_APP_FULL + SUPABASE htv_family_state SYNC + FULLSCREEN AI TAB === */
 window.HTV_APP_LOADED = true;
 const HTV_MAX_KIDS = 5;
 const HTV_STORAGE_KEY = 'HTV_STATE_V1';
@@ -421,7 +447,7 @@ window.state = window.state || {
   grade: 3,
   subject: 'Toán',
   lessonId: null,
-  tab: 'tasks',
+  tab: 'learn',
   familyCode: 'GIADINH123',
   roleMode: 'kid',
   statusFilter: 'pending',
@@ -1139,13 +1165,24 @@ function setTaskStatusFilter(filter) {
   renderTasksView();
 }
 
+function renderAiSubjectPills(containerId) {
+  const host = document.getElementById(containerId);
+  if (!host) return;
+  const subs = htvGetSubjectsForGrade(state.grade);
+  const current = htvEnsureValidAiSubject().key;
+  host.innerHTML = subs.map(function (s) {
+    const active = s.key === current;
+    return '<button type="button" onclick="htvSelectAiSubject(\'' + htvEscapeAttr(s.key) + '\');renderAiSubjectPills(\'' + htvEscapeAttr(containerId) + '\')" class="px-3 py-1 rounded-full text-xs font-bold transition ' + (active ? 'bg-white text-indigo-700 shadow-sm' : 'bg-white/15 text-white hover:bg-white/25') + '">' + htvEscapeHtml(s.label) + '</button>';
+  }).join('');
+}
+
 function switchTab(tab) {
   state.tab = tab;
-  ['learn', 'advanced', 'tasks', 'timetable'].forEach(function (t) {
+  ['learn', 'advanced', 'tasks', 'timetable', 'ai'].forEach(function (t) {
     const sec = document.getElementById('view-' + t);
     if (sec) sec.classList.toggle('hidden', t !== tab);
     const nav = document.getElementById('nav-' + t);
-    if (nav) nav.className = t === tab ? 'nav-btn px-4 py-2 rounded-lg text-sm font-semibold transition-all flex items-center gap-2 bg-white text-blue-700 shadow-sm' : 'nav-btn px-4 py-2 rounded-lg text-sm font-semibold transition-all flex items-center gap-2 text-slate-600';
+    if (nav) nav.className = t === tab ? 'nav-btn px-3.5 py-2 rounded-lg text-sm font-semibold transition-all flex items-center gap-2 bg-white text-blue-700 shadow-sm' : 'nav-btn px-3.5 py-2 rounded-lg text-sm font-semibold transition-all flex items-center gap-2 text-slate-600';
     const mnav = document.getElementById('mnav-' + t);
     if (mnav) mnav.className = t === tab ? 'mnav-btn flex flex-col items-center gap-1 px-2 py-1.5 rounded-xl text-blue-700 font-bold' : 'mnav-btn flex flex-col items-center gap-1 px-2 py-1.5 rounded-xl text-slate-500 font-medium';
   });
@@ -1153,6 +1190,7 @@ function switchTab(tab) {
   if (tab === 'timetable') renderTimetableView();
   if (tab === 'learn') renderLearnView();
   if (tab === 'advanced') renderAdvancedView();
+  if (tab === 'ai') { renderAiSubjectPills('ai-subject-pills-main'); renderAiMessages('main'); }
   htvBindHeaderParentTap();
   htvPullParentMissionsFromCloud();
   if (window.lucide && typeof window.lucide.createIcons === 'function') window.lucide.createIcons();
@@ -1386,9 +1424,9 @@ function renderAdvancedView() {
 }
 
 /* === KHÓA API, CHAT, MIC, TTS === */
-const HTV_GEMINI_KEY_STORAGE = 'HTV_GEMINI_API_KEY', HTV_GROQ_KEY_STORAGE = 'HTV_GROQ_API_KEY', HTV_OPENROUTER_KEY_STORAGE = 'HTV_OPENROUTER_API_KEY', HTV_MISTRAL_KEY_STORAGE = 'HTV_MISTRAL_API_KEY', HTV_GITHUB_KEY_STORAGE = 'HTV_GITHUB_MODELS_KEY', HTV_GITHUB_REPO_TOKEN_STORAGE = 'HTV_GITHUB_REPO_TOKEN', HTV_CF_ACCOUNT_STORAGE = 'HTV_CF_ACCOUNT_ID', HTV_CF_TOKEN_STORAGE = 'HTV_CF_API_TOKEN', HTV_LAST_GH_REPO_KEY = 'HTV_LAST_GH_REPO', HTV_LAST_GH_PATH_KEY = 'HTV_LAST_GH_PATH';
-const HTV_GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/interactions', HTV_GROQ_ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions', HTV_OPENROUTER_ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions', HTV_MISTRAL_ENDPOINT = 'https://api.mistral.ai/v1/chat/completions', HTV_GITHUB_ENDPOINT = 'https://models.github.ai/inference/chat/completions';
-const HTV_GROQ_MODELS = ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-120b'], HTV_GEMINI_MODELS = ['gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-3.1-flash-lite'], HTV_OPENROUTER_MODELS = ['openai/gpt-oss-120b:free', 'openai/gpt-oss-20b:free', 'meta-llama/llama-3.3-70b-instruct:free', 'openrouter/free'], HTV_MISTRAL_MODELS_TUTOR = ['mistral-small-latest', 'codestral-latest'], HTV_MISTRAL_MODELS_CODE = ['codestral-latest', 'mistral-small-latest'], HTV_GITHUB_MODELS = ['openai/gpt-4.1-mini', 'openai/gpt-4o-mini'], HTV_CLOUDFLARE_MODELS = ['@cf/meta/llama-3.1-8b-instruct', '@cf/meta/llama-3.3-70b-instruct-fp8-fast'], HTV_AI_TIMEOUT_MS = 12000;
+const HTV_GEMINI_KEY_STORAGE = 'HTV_GEMINI_API_KEY', HTV_GROQ_KEY_STORAGE = 'HTV_GROQ_API_KEY', HTV_OPENROUTER_KEY_STORAGE = 'HTV_OPENROUTER_API_KEY', HTV_MISTRAL_KEY_STORAGE = 'HTV_MISTRAL_API_KEY', HTV_GITHUB_KEY_STORAGE = 'HTV_GITHUB_MODELS_KEY', HTV_GITHUB_REPO_TOKEN_STORAGE = 'HTV_GITHUB_REPO_TOKEN', HTV_CF_ACCOUNT_STORAGE = 'HTV_CF_ACCOUNT_ID', HTV_CF_TOKEN_STORAGE = 'HTV_CF_API_TOKEN';
+const HTV_GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com/v1beta/interactions', HTV_GROQ_ENDPOINT = 'https://api.groq.com/openai/v1/chat/completions';
+const HTV_GROQ_MODELS = ['openai/gpt-oss-20b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-120b'], HTV_GEMINI_MODELS = ['gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-3.1-flash-lite'];
 function htvGetStoredTrim(key) { try { return htvNormalizeKey(localStorage.getItem(key) || ''); } catch (_) { return ''; } }
 function getGeminiApiKey() { return htvGetStoredTrim(HTV_GEMINI_KEY_STORAGE); }
 function getGroqApiKey() { return htvGetStoredTrim(HTV_GROQ_KEY_STORAGE); }
@@ -1401,17 +1439,14 @@ function htvGetConfiguredProviderNames() {
   if (htvGetStoredTrim(HTV_CF_ACCOUNT_STORAGE) && htvGetStoredTrim(HTV_CF_TOKEN_STORAGE)) n.push('Cloudflare');
   return n;
 }
-function htvCountConfiguredAiProviders() { return htvGetConfiguredProviderNames().length; }
 
 window.state.aiPrevId = window.state.aiPrevId || { main: null, drawer: null };
 window.state.aiChatBuckets = (window.state.aiChatBuckets && typeof window.state.aiChatBuckets === 'object') ? window.state.aiChatBuckets : {};
-window.state.aiPrevBuckets = (window.state.aiPrevBuckets && typeof window.state.aiPrevBuckets === 'object') ? window.state.aiPrevBuckets : {};
 window.state.aiSubject = window.state.aiSubject || 'toan';
 window.state.aiSummaries = (window.state.aiSummaries && typeof window.state.aiSummaries === 'object') ? window.state.aiSummaries : {};
 
-const HTV_AUTO_SPEAK_KEY = 'HTV_AI_AUTO_SPEAK', HTV_PARENT_PIN_KEY = 'HTV_PARENT_PIN', HTV_AI_MODE_KEY = 'HTV_AI_MODE', HTV_DEFAULT_PIN = '1234', HTV_PARENT_MISSIONS_KEY = 'HTV_PARENT_MISSIONS_V1', HTV_SB_URL_KEY = 'HTV_SB_MISSION_URL', HTV_SB_ANON_KEY = 'HTV_SB_MISSION_ANON', HTV_SB_TABLE = 'htv_parent_missions', HTV_CHAT_KEY = 'HTV_AI_CHAT_V1', HTV_SUMMARY_KEY = 'HTV_AI_SUMMARY_V1', HTV_CHAT_KEEP = 40, HTV_SUMMARY_RECENT = 10;
-let htvAutoSpeak = false, htvAiMode = 'tutor', htvParentTapCount = 0, htvParentTapTimer = null, htvOneShotSystemOverride = null, htvOneShotDomain = null, htvCurrentTimeoutMs = HTV_AI_TIMEOUT_MS, htvLastSend = { text: '', mode: '', at: 0 };
-const htvAiBusy = { main: false, drawer: false }, htvPendingMissionAsk = { main: false, drawer: false };
+const HTV_AUTO_SPEAK_KEY = 'HTV_AI_AUTO_SPEAK', HTV_PARENT_PIN_KEY = 'HTV_PARENT_PIN', HTV_AI_MODE_KEY = 'HTV_AI_MODE', HTV_DEFAULT_PIN = '1234', HTV_PARENT_MISSIONS_KEY = 'HTV_PARENT_MISSIONS_V1', HTV_SB_URL_KEY = 'HTV_SB_MISSION_URL', HTV_SB_ANON_KEY = 'HTV_SB_MISSION_ANON', HTV_SB_TABLE = 'htv_parent_missions', HTV_CHAT_KEY = 'HTV_AI_CHAT_V1', HTV_CHAT_KEEP = 40;
+let htvAutoSpeak = false, htvAiMode = 'tutor', htvParentTapCount = 0, htvParentTapTimer = null;
 try { htvAutoSpeak = localStorage.getItem(HTV_AUTO_SPEAK_KEY) === '1'; const sm = localStorage.getItem(HTV_AI_MODE_KEY); htvAiMode = (sm === 'code' || sm === 'parent') ? sm : 'tutor'; } catch (_) {}
 
 function getParentPin() { try { return (localStorage.getItem(HTV_PARENT_PIN_KEY) || '').trim() || HTV_DEFAULT_PIN; } catch (_) { return HTV_DEFAULT_PIN; } }
@@ -1440,7 +1475,6 @@ function htvSaveTodayParentMission(text) {
   state.tasks.unshift({ id: 'pm_' + Date.now(), title: text, category: 'Học tập', kidId: state.activeKidId, done: false, stars: 1 });
   htvPersistAndSync();
 }
-function htvClearTodayParentMissions() { const all = htvLoadAllParentMissions(); const t = htvTodayKey(); const s = htvGetMissionScopeKey(); if (all[t] && all[t][s]) { delete all[t][s]; htvSaveAllParentMissions(all); } }
 function htvGetSupabaseMissionConfig() {
   const w = window.HTV_SUPABASE_CONFIG || {};
   const url = (localStorage.getItem(HTV_SB_URL_KEY) || w.url || '').trim().replace(/\/+$/, '');
@@ -1469,10 +1503,6 @@ async function htvPullParentMissionsFromCloud() {
     rows.forEach(function (r) { if (r && r.scope_key && Array.isArray(r.missions) && r.missions.length) all[htvTodayKey()][r.scope_key] = r.missions; });
     htvSaveAllParentMissions(all); return true;
   } catch (_) { return false; }
-}
-function htvIsAffirmativeReply(text) {
-  const s = String(text || '').toLowerCase().trim().replace(/[.!?,;:]+/g, ' ');
-  return /^(co|co a|vang|da|ok|okay|oke|muon|xem|nhiem vu|có|ừ|yes)$/.test(s) || s.indexOf('nhiệm vụ') !== -1 || s.indexOf('có muốn') !== -1;
 }
 function htvRequireParentPin(onOk) {
   const entered = window.prompt('🔒 Nhập mã PIN Phụ huynh:');
@@ -1601,7 +1631,7 @@ function renderAiMessages(target) {
   host.scrollTop = host.scrollHeight;
   if (window.MathJax && typeof window.MathJax.typesetPromise === 'function') window.MathJax.typesetPromise([host]).catch(function () {});
 }
-function openAiDrawer() { const d = document.getElementById('ai-drawer'); if (d) d.classList.remove('hidden'); renderAiMessages('drawer'); }
+function openAiDrawer() { switchTab('ai'); }
 function closeAiDrawer() { const d = document.getElementById('ai-drawer'); if (d) d.classList.add('hidden'); }
 function clearChatHistory(target) { const mode = target === 'drawer' ? 'drawer' : 'main'; window.state.aiChatBuckets[htvGetAiChannelKey(mode)] = []; renderAiMessages(mode); showToast('Đã xóa lịch sử chat.'); }
 
@@ -1655,7 +1685,7 @@ function handleChatSubmit(event, target) {
 async function initApp() {
   loadLocalState(); htvLoadChatHistory(); htvEnsureKidsState(); htvUpdateNetBadge();
   setTaskRoleMode(state.roleMode || 'kid'); setTaskStatusFilter(state.statusFilter || 'pending');
-  renderTimetableView(); renderAiMessages('main');
+  renderTimetableView(); renderAiSubjectPills('ai-subject-pills-main'); renderAiMessages('main');
   const dueEl = document.getElementById('task-due-input'); if (dueEl && dueEl.parentElement) dueEl.parentElement.classList.add('hidden');
   const codeEl = document.getElementById('task-family-code-input'); if (codeEl && codeEl.value) state.familyCode = String(codeEl.value).trim().toUpperCase() || state.familyCode;
   if (codeEl) codeEl.value = state.familyCode;
